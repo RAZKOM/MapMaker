@@ -6,10 +6,12 @@ MapMaker builds topographic maps for the trail: contours, trails, water, scale b
 a true/magnetic north diagram, laid out on the paper size you choose and exported as a PDF.
 Everything comes from free, keyless open data.
 
+**Try it now: [map.razkom.com](https://map.razkom.com)**
+
 It runs two ways from the same code:
 
-- **In the browser, with no server.** The repository doubles as a static site: the Python map engine
-  runs inside the visitor's browser as WebAssembly. Nothing to install, nothing uploaded.
+- **In the browser, with no server**, at [map.razkom.com](https://map.razkom.com). The Python map
+  engine runs inside your browser as WebAssembly. Nothing to install, nothing uploaded.
 - **On your own machine.** Clone and run it for faster rendering, a disk cache, PNG export, a command
   line, a Telegram bot and the optional Claude trip planner (the only part that can cost money).
 
@@ -36,7 +38,12 @@ It runs two ways from the same code:
 
 ## Run it locally
 
-Windows: double-click `run.bat`. Linux/macOS: `./run.sh`. Or by hand (Python 3.11+):
+```
+git clone https://github.com/RAZKOM/MapMaker.git
+cd MapMaker
+```
+
+Then on Windows double-click `run.bat`; on Linux/macOS run `./run.sh`. Or by hand (Python 3.11+):
 
 ```
 python -m venv .venv
@@ -48,34 +55,28 @@ Open http://localhost:8642. It starts at your location if the browser may share 
 for a place. Pick a scale and paper size and press **Make PDF**. Print at **100% / actual size** so
 the scale stays true.
 
-## The static site
+## How the browser version works
 
-The repository root is a ready-made website: `index.html` is the landing page and `static/` is the
-map maker. Served by any plain file host, the page notices there is no server, starts a web worker
-(`static/worker.js`), loads [Pyodide](https://pyodide.org) and runs the engine in `app/` right in
-the browser. The first visit downloads about 20 MB, then it is cached.
+The repository root is itself the website: `index.html` is the landing page and `static/` is the
+map maker. When the page finds no server behind it, it starts a web worker (`static/worker.js`),
+loads [Pyodide](https://pyodide.org) and runs the engine in `app/` right in the browser. The first
+visit downloads about 20 MB, then it is cached.
 
-To publish it with GitHub Pages: **Settings > Pages > Deploy from a branch**, pick your main branch
-and the `/ (root)` folder. The site appears at `https://<user>.github.io/<repo>/`.
-
-To try the static site on your own machine:
-
-```
-python -m http.server 8000        # from the repository root
-# then open http://localhost:8000/
-```
-
-What the static site leaves out, and why:
-
-| Not on the static site | Reason |
+| Not in the browser version | Reason |
 |---|---|
 | Trip planner | An API key cannot be kept private in a web page |
 | PNG export | Needs a native PDF rasteriser; the browser already opens the PDF |
 | Live contour preview while panning | Contours still appear in the preview and the PDF |
-| Shared disk cache | Each visitor's browser cache is used instead |
+| Shared disk cache | Your browser's cache is used instead |
 
-After adding a module to `app/` or changing `app/config.py`, run `python scripts/build_static.py`
-and commit the result; `tests/static_site.py` fails if you forget.
+To run the browser version from a clone, serve the folder with any static file server:
+
+```
+python -m http.server 8000        # from the repository root, then open http://localhost:8000/
+```
+
+If you add a module to `app/` or change `app/config.py`, run `python scripts/build_static.py` and
+commit the result; `tests/static_site.py` fails if you forget.
 
 ## What goes on the map
 
@@ -139,32 +140,10 @@ Every data source below is a free public or volunteer-run service, so MapMaker:
 
 - caps tiles per printed page (lower for volunteer-run servers) and limits parallel requests;
 - fetches trail data once per sheet and shares it between the screen and the PDF;
-- caches every tile and query: on disk when self-hosted, in the browser cache on the static site;
+- caches every tile and query: on disk when run locally, in the browser cache otherwise;
 - sends one place search per second at most.
 
-On the static site each visitor's browser talks to those services directly, the same way any web map
-does, so load is spread across visitors rather than concentrated on one server. That is fine at
-hobby scale. If a site built on this becomes popular, or you want to charge for it, host your own
-tiles instead of leaning on volunteer servers (see below). Please do not use MapMaker to
-bulk-download regions.
-
-### Going bigger: your own data
-
-There is a downloadable, offline form of nearly everything MapMaker uses, so a deployment does not
-have to depend on anyone else's servers:
-
-- **Base map**: [Protomaps](https://protomaps.com) publishes the whole OpenStreetMap planet as one
-  PMTiles file (vector tiles, on the order of 100 GB; regional extracts are far smaller). A
-  PMTiles file sits on plain static storage and is read with HTTP range requests, no tile server.
-  [OpenFreeMap](https://openfreemap.org) offers the same kind of tiles as a free hosted service.
-- **Elevation**: the Mapzen terrain tiles are an open dataset on AWS and can be copied;
-  [Mapterhorn](https://mapterhorn.com) publishes newer terrain as PMTiles. In the US, USGS 3DEP
-  lidar (1 m) is public domain and far more detailed than what MapMaker draws contours from today.
-- **Trails and POIs**: OpenStreetMap extracts from [Geofabrik](https://download.geofabrik.de), and
-  official US trail data from the Forest Service and National Park Service.
-
-Using vector tiles would need a vector renderer for the base map, which MapMaker does not have yet;
-its "Custom vector" base already draws contours and OpenStreetMap data without any base tiles.
+Please use it for the maps you need, not to bulk-download regions.
 
 ## Data sources
 
@@ -217,6 +196,7 @@ python tests/render_smoke.py        # renders two real sheets
 python tests/planner_offline.py     # planner loop with a scripted stand-in for the API (free)
 python tests/ui_e2e.py              # drives the UI in headless Edge/Chrome; start the server first
 python tests/static_site.py         # serves the repo as static files and makes a PDF in the browser
+                                    # set MAPMAKER_SITE=https://... to test a deployed copy instead
 ```
 
 ## Licence

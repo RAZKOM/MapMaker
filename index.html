@@ -98,7 +98,7 @@
       <a class="hide-sm" href="#examples">Examples</a>
       <a class="hide-sm" href="#features">Features</a>
       <a class="hide-sm" href="#run">Run it yourself</a>
-      <a id="repo-link" href="#run" hidden>Source</a>
+      <a href="https://github.com/RAZKOM/MapMaker">GitHub</a>
     </nav>
     <div class="hero-grid">
       <div>
@@ -177,8 +177,8 @@
       </div>
       <div class="card">
         <h3>On your own machine</h3>
-        <p>Clone the repository and run it. Python 3.11 or newer.</p>
-<pre>git clone <span id="clone-url">&lt;this repository&gt;</span>
+        <p>Clone <a href="https://github.com/RAZKOM/MapMaker">the repository</a> and run it. Python 3.11 or newer.</p>
+<pre>git clone https://github.com/RAZKOM/MapMaker.git
 cd MapMaker
 run.bat            <span style="color:#8fae98"># Windows</span>
 ./run.sh           <span style="color:#8fae98"># Linux / macOS</span></pre>
@@ -213,20 +213,8 @@ run.bat            <span style="color:#8fae98"># Windows</span>
 </main>
 
 <footer>
-  <div class="wrap">MapMaker is free and open source (MIT). Map data © OpenStreetMap contributors and the sources listed above.</div>
+  <div class="wrap">MapMaker is free and <a href="https://github.com/RAZKOM/MapMaker">open source</a> (MIT). Map data © OpenStreetMap contributors and the sources listed above.</div>
 </footer>
 
-<script>
-  // On GitHub Pages the repository address can be worked out from the page address.
-  (function () {
-    var m = location.hostname.match(/^([^.]+)\.github\.io$/);
-    var repo = location.pathname.split("/").filter(Boolean)[0];
-    if (!m || !repo) return;
-    var url = "https://github.com/" + m[1] + "/" + repo;
-    var link = document.getElementById("repo-link");
-    link.href = url; link.hidden = false;
-    document.getElementById("clone-url").textContent = url + ".git";
-  })();
-</script>
 </body>
 </html>

@@ -2,14 +2,17 @@
 
     python tests/static_site.py [out_dir]
 
-Serves the repository with a plain file server (as GitHub Pages would), opens static/ in a
-headless browser, waits for the in-browser engine and makes a real PDF. Also checks that
-static/manifest.json and static/config.json are up to date with the code.
+Serves the repository with a plain file server, opens static/ in a headless browser, waits
+for the in-browser engine and makes a real PDF. Also checks that static/manifest.json and
+static/config.json are up to date with the code.
+
+Set MAPMAKER_SITE=https://example.org to run the same check against a deployed copy.
 """
 import base64
 import functools
 import http.server
 import json
+import os
 import pathlib
 import sys
 import threading
@@ -24,6 +27,7 @@ from _browser import Browser  # noqa: E402
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "out")
 OUT.mkdir(parents=True, exist_ok=True)
 PORT = 8651
+SITE = os.getenv("MAPMAKER_SITE", f"http://127.0.0.1:{PORT}").rstrip("/")
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -49,7 +53,8 @@ def main() -> int:
     b = Browser(port=9379)
     try:
         t0 = time.time()
-        b.goto(f"http://127.0.0.1:{PORT}/static/")
+        b.goto(f"{SITE}/static/")
+        print("testing", SITE)
         b.wait_for("document.getElementById('base') && document.getElementById('base').options.length > 3", 30, "static config")
         # Fresh profile: deny geolocation so the default location is used.
         if not b.wait_for("document.getElementById('sheet-info').textContent.length > 10", 240, "engine boot + first layout"):

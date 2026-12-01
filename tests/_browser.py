@@ -34,7 +34,8 @@ class Browser:
         self.profile = tempfile.mkdtemp(prefix="mapmaker-test-")
         self.proc = subprocess.Popen(
             [find_browser(), "--headless=new", "--disable-gpu", "--no-first-run", f"--remote-debugging-port={port}",
-             f"--user-data-dir={self.profile}", f"--window-size={size}", "about:blank"],
+             f"--user-data-dir={self.profile}", f"--window-size={size}",
+             *os.getenv("MAPMAKER_BROWSER_ARGS", "").split(), "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(80):
             try:
