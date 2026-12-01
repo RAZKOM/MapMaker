@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from . import ai, dem, osm, render, routing, service, tiles, weather
 from .config import AUX_LAYERS, LAYERS, OUTPUT_DIR, PAPERS, STATIC_DIR
-from .models import MapRequest, RouteIn, WaypointIn
+from .models import MapRequest, PlanRequest, RouteIn, WaypointIn
 
 
 @asynccontextmanager
@@ -240,20 +240,8 @@ async def tile_proxy(layer: str, z: int, x: int, y: int):
 
 
 # ------------------------------------------------------------------ planner
-class PlanBody(BaseModel):
-    prompt: str
-    session_id: str | None = None
-    lat: float | None = None
-    lon: float | None = None
-    bbox: list[float] | None = None  # s, w, n, e of the current view
-    units: str = "imperial"
-    web: bool = True
-    routes: list[RouteIn] = Field(default_factory=list)
-    waypoints: list[WaypointIn] = Field(default_factory=list)
-
-
 @app.post("/api/ai/plan")
-async def ai_plan(body: PlanBody):
+async def ai_plan(body: PlanRequest):
     if not ai.status()["enabled"]:
         raise HTTPException(503, ai.status()["reason"])
 

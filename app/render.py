@@ -527,6 +527,7 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
 
     want_contours = contours_enabled(req) and not is_overview
     want_hs = req.hillshade
+    want_slope = req.slope_shading and not is_overview
     want_osm = (req.osm_trails or req.osm_water or req.osm_pois) and not is_overview
     want_roads = want_osm and (req.base == "blank" or dark)
 
@@ -549,10 +550,21 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
         return img, bb, miss, tot
 
     async def dem_task():
-        if not (want_contours or want_hs):
+        if not (want_contours or want_hs or want_slope):
             return None
         pad = (page.bbox[2] - page.bbox[0]) * 0.02
         bb = (page.bbox[0] - pad, page.bbox[1] - pad, page.bbox[2] + pad, page.bbox[3] + pad)
+        if req.elevation == "lidar" and not is_overview:
+            progress("Fetching lidar elevation from USGS...")
+            try:
+                fine = await dem.lidar_grid(bb, scale, page.lat)
+                if fine is not None:
+                    facts["lidar"] = True
+                    return fine
+                sh.warn("USGS lidar elevation covers the United States only; the standard elevation data was "
+                        "used for this sheet.")
+            except Exception as ex:
+                sh.warn(f"{ex}; the standard elevation data was used instead. Making the map again usually works.")
         return await dem.dem_grid(bb, dem.dem_zoom_for(scale, page.lat, bb))
 
     async def osm_task():
@@ -585,12 +597,13 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
             sh.warn(f"{missing} of {total} base map tiles could not be downloaded; blank patches may appear. "
                     "Re-running usually fills them in.")
 
-        if (want_contours or want_hs) and grid is None:
+        if (want_contours or want_hs or want_slope) and grid is None:
             sh.warn("Elevation data unavailable; contours and hillshade were skipped.")
         arr = None
         if grid is not None:
             arr, grid_bbox, grid_px = grid
-            arr = dem.smooth(arr, passes=1 if scale <= 30000 else 2)
+            # lidar is fine enough to trace every boulder; a little more smoothing keeps contours readable
+            arr = dem.smooth(arr, passes=3 if facts.get("lidar") else (1 if scale <= 30000 else 2))
             if want_hs:
                 hs = dem.hillshade(arr, grid_px * math.cos(math.radians(page.lat)),
                                    z_factor=1.0 if scale <= 60000 else 2.0)
@@ -615,6 +628,15 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
             c.drawImage(ImageReader(base), bx0, by0, bx1 - bx0, by1 - by0)
         if way is not None:
             c.drawImage(ImageReader(way[0]), g.fx, g.fy, g.fw, g.fh, mask="auto")
+        if want_slope and arr is not None:
+            tint = dem.slope_overlay(arr, grid_px * math.cos(math.radians(page.lat)), grid_bbox, page.bbox)
+            if tint is not None:
+                tb = tint.info["bbox"]
+                tx0, ty0 = (float(v) for v in xf.merc(tb[0], tb[1]))
+                tx1, ty1 = (float(v) for v in xf.merc(tb[2], tb[3]))
+                c.drawImage(ImageReader(tint), tx0, ty0, tx1 - tx0, ty1 - ty0, mask="auto")
+                for lo, _hi, rgb, label in dem.SLOPE_CLASSES:
+                    legend[f"slope{lo}"] = ("fill", tuple(v / 255 for v in rgb), f"Slope {label}")
         c.setLineJoin(1)
         c.setLineCap(1)
         placer = Placer()
@@ -1536,8 +1558,9 @@ def draw_collar(c, g: Geom, req: MapRequest, page: Page, pages: list[Page], sh: 
     parts = [LAYERS[req.base]["attribution"]]
     if req.osm_trails or req.osm_water or req.osm_pois or req.routes:
         parts.append("Trails/POIs © OpenStreetMap contributors (ODbL)")
-    if facts.get("contour_interval") or req.hillshade:
-        parts.append(AUX_LAYERS["dem"]["attribution"])
+    if facts.get("contour_interval") or req.hillshade or req.slope_shading:
+        parts.append("Elevation: USGS 3DEP lidar (public domain)" if facts.get("lidar")
+                     else AUX_LAYERS["dem"]["attribution"])
     if req.waymarked:
         parts.append(AUX_LAYERS["waymarked"]["attribution"])
     parts.append("Declination: NOAA/NCEI World Magnetic Model")

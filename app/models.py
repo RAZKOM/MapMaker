@@ -42,6 +42,8 @@ class MapRequest(BaseModel):
     grid: str = "utm"  # utm | latlon | both | none
     mag_lines: bool = False
     north_arrow: bool = True  # true-north arrow drawn on the map face
+    elevation: str = "standard"  # standard (worldwide tiles) | lidar (USGS 3DEP, US only, finest)
+    slope_shading: bool = False  # tint slopes of 27 degrees and steeper
     title: str = ""
     subtitle: str = ""
     notes: str = ""
@@ -81,6 +83,13 @@ class MapRequest(BaseModel):
             raise ValueError("cols/rows must be 1-6")
         return v
 
+    @field_validator("elevation")
+    @classmethod
+    def _elevation(cls, v):
+        if v not in ("standard", "lidar"):
+            raise ValueError("elevation must be 'standard' or 'lidar'")
+        return v
+
     @field_validator("detail")
     @classmethod
     def _detail(cls, v):
@@ -97,3 +106,16 @@ class MapRequest(BaseModel):
     @classmethod
     def _lon(cls, v):
         return ((v + 180) % 360) - 180
+
+
+class PlanRequest(BaseModel):
+    """One message to the trip planner, with what is currently on the map as context."""
+    prompt: str
+    session_id: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    bbox: list[float] | None = None  # s, w, n, e of the current view
+    units: str = "imperial"
+    web: bool = True
+    routes: list[RouteIn] = Field(default_factory=list)
+    waypoints: list[WaypointIn] = Field(default_factory=list)

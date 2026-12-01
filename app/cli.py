@@ -9,7 +9,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from . import osm, render, tiles
+from . import osm, render, service, tiles
 from .config import LAYERS, PAPERS
 from .models import MapRequest
 
@@ -22,9 +22,7 @@ async def make_map(place: str, *, scale: int = 24000, base: str = "opentopo", pa
     if not hits:
         raise LookupError(f"Could not find '{place}'. Try adding a region, or pass 'lat, lon'.")
     hit = hits[0]
-    layer = LAYERS[base]
-    overlays = {"osm_trails": not layer["trails"], "osm_pois": not layer["trails"],
-                "osm_water": bool(layer["dark"]) or not layer.get("url"), "hillshade": not layer.get("url")}
+    overlays = service.overlay_defaults(base)
     overlays.update(extra)
     title = "" if hit["type"] == "coordinates" else hit["name"].split(",")[0]
     req = MapRequest(lat=hit["lat"], lon=hit["lon"], scale=scale, base=base, paper=paper, orientation=orientation,
@@ -45,6 +43,8 @@ def main() -> int:
     ap.add_argument("--metric", action="store_true")
     ap.add_argument("--pages", default="1x1", help="Pages across x down, e.g. 2x2")
     ap.add_argument("--mag-lines", action="store_true", help="Draw magnetic north lines")
+    ap.add_argument("--lidar", action="store_true", help="Use USGS lidar elevation for contours (US only)")
+    ap.add_argument("--slopes", action="store_true", help="Tint slopes of 27 degrees and steeper")
     a = ap.parse_args()
     try:
         cols, rows = (int(v) for v in a.pages.lower().split("x"))
@@ -56,7 +56,8 @@ def main() -> int:
             return await make_map(a.place, scale=a.scale, base=a.base, paper=a.paper,
                                   orientation="landscape" if a.landscape else "portrait",
                                   units="metric" if a.metric else "imperial", cols=cols, rows=rows,
-                                  png=a.output.lower().endswith(".png"), mag_lines=a.mag_lines)
+                                  png=a.output.lower().endswith(".png"), mag_lines=a.mag_lines,
+                                  elevation="lidar" if a.lidar else "standard", slope_shading=a.slopes)
         finally:
             await tiles.close_http()
 

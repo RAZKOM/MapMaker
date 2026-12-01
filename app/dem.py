@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import math
 from collections import OrderedDict
@@ -11,7 +12,8 @@ from contourpy import LineType, contour_generator
 from PIL import Image, ImageDraw
 
 from . import geo
-from .tiles import fetch_tile
+from .config import CACHE_DIR
+from .tiles import fetch_tile, http
 
 DEM_MAXZOOM = 14
 FT = 0.3048
@@ -88,6 +90,96 @@ async def dem_grid(bbox, z: int):
     minx = tx0 * 256 * px - geo.MERC_MAX
     maxy = geo.MERC_MAX - ty0 * 256 * px
     return arr, (minx, maxy - h * px, minx + w * px, maxy), px
+
+
+USGS_3DEP = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+LIDAR_CACHE = CACHE_DIR / "lidar"
+# Rough boxes (south, west, north, east) for where 3DEP has data: lower 48, Alaska, Hawaii, Puerto Rico / USVI.
+_3DEP_AREAS = [(24.0, -125.5, 49.8, -66.0), (51.0, -180.0, 72.0, -129.0), (18.5, -161.0, 22.6, -154.5),
+               (17.5, -68.0, 18.7, -64.3)]
+LIDAR_MAX_SIDE = 2600  # pixels per side per request (the service allows 8000; this keeps downloads near 25 MB)
+
+
+async def lidar_grid(bbox, scale: float, lat: float):
+    """High-resolution elevation from USGS 3DEP: 1 m lidar where it has been flown, 10 m elsewhere.
+
+    US only and public domain. One request covers the sheet at about 200 samples per printed
+    inch. Returns the same (array, bbox, pixel size) shape as dem_grid, or None when the area
+    is outside coverage. Raises RuntimeError when the service fails.
+    """
+    lon = float(geo.merc_to_lonlat((bbox[0] + bbox[2]) / 2, 0)[0])
+    if not any(s_ <= lat <= n_ and w_ <= lon <= e_ for s_, w_, n_, e_ in _3DEP_AREAS):
+        return None
+    px = max(1.0, scale * 0.0254 / 200.0) / math.cos(math.radians(lat))  # mercator metres per pixel
+    while (bbox[2] - bbox[0]) / px > LIDAR_MAX_SIDE or (bbox[3] - bbox[1]) / px > LIDAR_MAX_SIDE:
+        px *= 1.2
+    snap = px * 32  # snap outward so nearby sheets share a cached download
+    x0, y0 = math.floor(bbox[0] / snap) * snap, math.floor(bbox[1] / snap) * snap
+    x1, y1 = math.ceil(bbox[2] / snap) * snap, math.ceil(bbox[3] / snap) * snap
+    w, h = round((x1 - x0) / px), round((y1 - y0) / px)
+    key = hashlib.sha1(f"{x0:.1f},{y0:.1f},{x1:.1f},{y1:.1f},{w},{h}".encode()).hexdigest()[:24]
+    cache = LIDAR_CACHE / f"{key}.tif"
+    data = cache.read_bytes() if cache.exists() else None
+    if data is None:
+        params = {"bbox": f"{x0:.3f},{y0:.3f},{x1:.3f},{y1:.3f}", "bboxSR": 3857, "imageSR": 3857,
+                  "size": f"{w},{h}", "format": "tiff", "pixelType": "F32",
+                  "interpolation": "RSP_BilinearInterpolation", "f": "image"}
+        problem = "no answer"
+        for attempt in range(3):  # the service sometimes refuses the first request for an area
+            try:
+                r = await http().get(USGS_3DEP, params=params, timeout=150.0)
+                if r.status_code == 200 and "tiff" in r.headers.get("content-type", ""):
+                    data = r.content
+                    break
+                problem = f"HTTP {r.status_code} {r.headers.get('content-type', '')}".strip()
+            except Exception as e:
+                problem = f"{type(e).__name__}"
+            await asyncio.sleep(2.5 * (attempt + 1))
+        if data is None:
+            raise RuntimeError(f"USGS elevation service did not deliver ({problem})")
+    try:
+        arr = np.array(Image.open(io.BytesIO(data)), dtype=np.float32)
+    except Exception as e:
+        raise RuntimeError("USGS elevation service sent an unreadable image") from e
+    if arr.shape != (h, w):
+        raise RuntimeError("USGS elevation service sent an image of the wrong size")
+    bad = ~np.isfinite(arr) | (arr < -500) | (arr > 9000)
+    if bad.mean() > 0.2:  # mostly no-data: outside the United States
+        return None
+    if bad.any():
+        arr[bad] = float(np.median(arr[~bad]))
+    if not cache.exists():
+        LIDAR_CACHE.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(data)
+    return arr, (x0, y0, x1, y1), px
+
+
+# Avalanche-terrain style classes: (from degrees, to degrees, RGB, label)
+SLOPE_CLASSES = [(27, 30, (255, 225, 40), "27-29°"), (30, 35, (255, 150, 0), "30-34°"),
+                 (35, 45, (225, 45, 40), "35-44°"), (45, 91, (130, 40, 170), "45°+")]
+
+
+def slope_overlay(arr: np.ndarray, px_ground: float, grid_bbox, bbox, alpha: int = 105) -> Image.Image | None:
+    """RGBA image tinting steep ground, cropped to bbox. None when nothing is steep enough."""
+    d_row, d_col = np.gradient(arr, px_ground)
+    slope = np.degrees(np.arctan(np.hypot(d_row, d_col)))
+    h, w = arr.shape
+    gx0, gy0, gx1, gy1 = grid_bbox
+    sx, sy = w / (gx1 - gx0), h / (gy1 - gy0)
+    c0, c1 = max(0, int((bbox[0] - gx0) * sx)), min(w, int(math.ceil((bbox[2] - gx0) * sx)))
+    r0, r1 = max(0, int((gy1 - bbox[3]) * sy)), min(h, int(math.ceil((gy1 - bbox[1]) * sy)))
+    slope = slope[r0:r1, c0:c1]
+    if slope.size == 0 or float(slope.max()) < SLOPE_CLASSES[0][0]:
+        return None
+    rgba = np.zeros(slope.shape + (4,), dtype=np.uint8)
+    for lo, hi, rgb, _ in SLOPE_CLASSES:
+        m = (slope >= lo) & (slope < hi)
+        rgba[m, :3] = rgb
+        rgba[m, 3] = alpha
+    img = Image.fromarray(rgba, mode="RGBA")
+    # the crop's true extent, so the caller can place it exactly
+    img.info["bbox"] = (gx0 + c0 / sx, gy1 - r1 / sy, gx0 + c1 / sx, gy1 - r0 / sy)
+    return img
 
 
 def smooth(arr: np.ndarray, passes: int = 1) -> np.ndarray:

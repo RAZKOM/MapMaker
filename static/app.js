@@ -5,7 +5,7 @@
   const FT = 0.3048, MILE = 1609.344;
   const STORE_KEY = "mapmaker.v1";
   const SETTINGS = ["scale", "paper", "orientation", "cols", "rows", "base", "osm_trails", "osm_water", "osm_pois",
-    "waymarked", "hillshade", "north_arrow", "mag_lines", "contours", "contour_interval", "grid", "units", "title", "subtitle",
+    "waymarked", "hillshade", "slope_shading", "north_arrow", "mag_lines", "elevation", "contours", "contour_interval", "grid", "units", "title", "subtitle",
     "notes", "date", "detail", "trip_sheet", "overview", "snap", "profile", "ai-web"];
 
   const S = {
@@ -135,7 +135,8 @@
       detail: +$("detail").value, base: $("base").value, units: $("units").value,
       contours: $("contours").value, contour_interval: ci ? +ci : null, hillshade: val("hillshade"),
       osm_trails: val("osm_trails"), osm_water: val("osm_water"), osm_pois: val("osm_pois"), waymarked: val("waymarked"),
-      grid: $("grid").value, north_arrow: val("north_arrow"), mag_lines: val("mag_lines"), title: $("title").value.trim(), subtitle: $("subtitle").value.trim(),
+      grid: $("grid").value, north_arrow: val("north_arrow"), mag_lines: val("mag_lines"),
+      elevation: $("elevation").value, slope_shading: val("slope_shading"), title: $("title").value.trim(), subtitle: $("subtitle").value.trim(),
       notes: $("notes").value.trim(), date: $("date").value || null, overview: val("overview"), trip_sheet: val("trip_sheet"),
       forecast: true, plan_text: full ? S.planText : "",
       routes: full ? S.routes.filter((r) => r.coords.length >= 2).map((r) => ({ name: r.name, color: r.color, coords: r.coords })) : [],

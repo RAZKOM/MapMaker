@@ -88,6 +88,7 @@
           <label class="check"><input type="checkbox" id="osm_pois"> Peaks, camps, huts, trailheads</label>
           <label class="check"><input type="checkbox" id="waymarked"> Signed hiking routes <small>Waymarked Trails</small></label>
           <label class="check"><input type="checkbox" id="hillshade"> Hillshade relief</label>
+          <label class="check"><input type="checkbox" id="slope_shading"> Slope angle shading <small>27° and steeper</small></label>
           <label class="check"><input type="checkbox" id="north_arrow" checked> True north arrow <small>on the map</small></label>
           <label class="check"><input type="checkbox" id="mag_lines"> Magnetic north lines <small>for compass work</small></label>
         </div>
@@ -101,6 +102,12 @@
           </label>
           <label>Contour interval
             <select id="contour_interval"></select>
+          </label>
+          <label>Elevation data
+            <select id="elevation" title="Used for contours, hillshade and slope shading">
+              <option value="standard">Standard (worldwide)</option>
+              <option value="lidar">USGS lidar (US only, finest, slower)</option>
+            </select>
           </label>
           <label>Grid
             <select id="grid">

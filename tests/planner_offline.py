@@ -3,7 +3,7 @@ import asyncio, json, sys
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 from types import SimpleNamespace as NS
 from app import ai, tiles
-from app.main import PlanBody
+from app.models import PlanRequest as PlanBody
 
 calls = {"n": 0, "kwargs": None}
 

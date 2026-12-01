@@ -73,3 +73,28 @@ async def route_payload(points: list[list[float]], profile: str = "hiking", snap
         res = {"coords": [p[:2] for p in points], "snapped": False, "note": None}
     res["stats"] = await routing.route_stats(res["coords"])
     return res
+
+
+def overlay_defaults(base: str) -> dict:
+    """Sensible overlays for a base map when nobody is there to tick boxes (CLI, bot)."""
+    layer = LAYERS[base]
+    bare = not layer.get("url")
+    return {"osm_trails": True, "osm_pois": not layer["trails"], "osm_water": bool(layer["dark"]) or bare,
+            "hillshade": bare}
+
+
+def fit_sheet(lonlats: list[list[float]], paper: str = "letter", max_scale: int = 250000) -> dict:
+    """Centre, scale and orientation that put a set of [lon, lat] points on one page with a margin."""
+    xs = [p[0] for p in lonlats]
+    ys = [p[1] for p in lonlats]
+    lat, lon = (min(ys) + max(ys)) / 2, (min(xs) + max(xs)) / 2
+    w_m = max(float(geo.haversine(lat, min(xs), lat, max(xs))), 300.0) * 1.14
+    h_m = max(float(geo.haversine(min(ys), lon, max(ys), lon)), 300.0) * 1.14
+    best = None
+    for orientation in ("portrait", "landscape"):
+        g = render.geometry(MapRequest(lat=lat, lon=lon, paper=paper, orientation=orientation))
+        need = max(w_m / (g.w_in * 0.0254), h_m / (g.h_in * 0.0254))
+        if best is None or need < best[0]:
+            best = (need, orientation)
+    scale = next((sc for sc in SCALES if sc >= best[0] and sc >= 10000), max_scale)
+    return {"lat": lat, "lon": lon, "scale": min(scale, max_scale), "orientation": best[1]}

@@ -72,8 +72,7 @@ Settings live in `.env` (copy `.env.example`); run `scripts/service.sh restart` 
 - `ANTHROPIC_API_KEY` turns on the trip planner.
 - `TELEGRAM_BOT_TOKEN` (from @BotFather) turns on the bot. Message it once and it replies with the
   chat's id; put that in `TELEGRAM_ALLOWED_CHAT_IDS` (a group's id covers everyone in the group).
-  From then on it ignores every other chat. Send `/map Half Dome, Yosemite 1:25000` and it answers
-  with the PDF. The bot makes maps only and never uses the Claude API.
+  From then on it ignores every other chat. Its commands are listed under "Without the browser".
 - `MAPMAKER_LOCAL_NAME=map` advertises the computer as `map.local` on your network, so the address
   becomes `http://map.local:8642`.
 
@@ -104,8 +103,12 @@ commit the result; `tests/static_site.py` fails if you forget.
 
 - **Base maps**: OpenTopoMap, USGS Topo, USGS aerial imagery, Esri World Imagery, Sentinel-2 cloudless,
   CyclOSM, OpenStreetMap, or a vector map drawn only from contours and OpenStreetMap data.
-- **Contours** generated from elevation tiles (any interval, feet or metres) with labelled index
-  lines, plus optional hillshade. Drawn automatically when the base map has none.
+- **Contours** generated from elevation data (any interval, feet or metres) with labelled index
+  lines, plus optional hillshade. Drawn automatically when the base map has none. In the United
+  States you can switch the elevation source to **USGS lidar** (3DEP, down to 1 m) for far finer
+  contours; it is fetched for just the sheet you are making.
+- **Slope angle shading** tints ground of 27 degrees and steeper in four bands, the usual
+  avalanche-terrain classes. Best with lidar elevation.
 - **Trails, tracks, streams, springs, fords, peaks, camps, huts, trailheads** from OpenStreetMap,
   with names, and a legend listing only what is on the sheet. The same data is shown on screen
   inside the sheet frame, so what you see is what prints.
@@ -149,9 +152,22 @@ default model). `CLAUDE_MODEL` and `CLAUDE_EFFORT` in `.env` change the model.
 ## Without the browser
 
 ```
-python -m app.cli "Half Dome, Yosemite" --scale 25000 --base usgs_topo -o halfdome.pdf
+python -m app.cli "Half Dome, Yosemite" --scale 25000 --base usgs_topo --lidar -o halfdome.pdf
 python -m bots.telegram_bot                      # needs TELEGRAM_BOT_TOKEN in .env
 ```
+
+The Telegram bot answers in a chat or group:
+
+| Send | Get back |
+|---|---|
+| `/map Half Dome, Yosemite 1:25000 landscape` | The map as a PDF. Options: `base=usgs_topo`, `pages=2x1`, `metric`, `a4`, `lidar`, `slopes` |
+| `/sat Enchanted Rock` | Satellite with contours and trails |
+| a `.gpx` file (in a group, put `/map` in the caption) | A map fitted to your track, with a trip sheet |
+| `/plan easy 6 mile loop with a waterfall near Asheville` | Claude plans it, then sends the written plan and the map with the route. `/plan` again adjusts it, `/reset` starts over |
+| `/where Ben Nevis` | Coordinates, grid reference, elevation, declination |
+
+Maps are free. `/plan` uses your Claude API key, limited to `TELEGRAM_PLANS_PER_DAY` (default 25) per
+chat per day.
 
 `POST /api/render/sync` with `{"request": {"lat": .., "lon": .., "scale": 24000, ...}}` returns the PDF
 directly, which is all a Discord bot or script needs. Field names are in `app/models.py`.
@@ -176,6 +192,7 @@ Please use it for the maps you need, not to bulk-download regions.
 | World imagery | Esri World Imagery | Free to view; Esri's terms, not an open licence |
 | World imagery (10 m) | Sentinel-2 cloudless by EOX | CC BY-NC-SA 4.0 |
 | Elevation | Mapzen Terrain Tiles on AWS (3DEP, SRTM, ...) | Open data |
+| Lidar elevation (US) | USGS 3DEP elevation service | Public domain |
 | Trails, water, POIs | OpenStreetMap via Overpass API | ODbL |
 | Place search | Nominatim and Photon | ODbL |
 | Trail routing | BRouter (brouter.de) | Open source, free service |
@@ -216,6 +233,7 @@ output/     generated PDFs and PNGs (not committed)
 ```
 python tests/render_smoke.py        # renders two real sheets
 python tests/planner_offline.py     # planner loop with a scripted stand-in for the API (free)
+python tests/bot_offline.py         # Telegram bot handlers with a fake Telegram and scripted planner
 python tests/ui_e2e.py              # drives the UI in headless Edge/Chrome; start the server first
 python tests/static_site.py         # serves the repo as static files and makes a PDF in the browser
                                     # set MAPMAKER_SITE=https://... to test a deployed copy instead
