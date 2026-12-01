@@ -70,9 +70,12 @@ Settings live in `.env` (copy `.env.example`); run `scripts/service.sh restart` 
   `http://<computer-name>.local:8642`. Anyone who can reach it can also use the trip planner on
   your API key, so only do this on a network you trust.
 - `ANTHROPIC_API_KEY` turns on the trip planner.
-- `TELEGRAM_BOT_TOKEN` (from @BotFather) turns on the bot. Message it once and it replies with your
-  chat id; put that in `TELEGRAM_ALLOWED_CHAT_IDS` so only you, or your group, can use it. Then
-  send `/map Half Dome, Yosemite 1:25000` and it answers with the PDF.
+- `TELEGRAM_BOT_TOKEN` (from @BotFather) turns on the bot. Message it once and it replies with the
+  chat's id; put that in `TELEGRAM_ALLOWED_CHAT_IDS` (a group's id covers everyone in the group).
+  From then on it ignores every other chat. Send `/map Half Dome, Yosemite 1:25000` and it answers
+  with the PDF. The bot makes maps only and never uses the Claude API.
+- `MAPMAKER_LOCAL_NAME=map` advertises the computer as `map.local` on your network, so the address
+  becomes `http://map.local:8642`.
 
 ## How the browser version works
 
@@ -107,9 +110,9 @@ commit the result; `tests/static_site.py` fails if you forget.
   with names, and a legend listing only what is on the sheet. The same data is shown on screen
   inside the sheet frame, so what you see is what prints.
 - **Scale**: ratio, metric and imperial bar scales, "1 in = / 1 cm =" statement.
-- **North**: true / magnetic / grid north diagram with the declination for the trip date (World
-  Magnetic Model, computed locally), yearly drift and bearing conversion. Optional magnetic north
-  lines across the map for compass work.
+- **North**: a true-north arrow on the map, and a true / magnetic / grid north diagram with the
+  declination for the trip date (World Magnetic Model, computed locally), yearly drift and bearing
+  conversion. Optional magnetic north lines across the map for compass work.
 - **Grids**: UTM grid with USGS-style labels plus lat/lon ticks, or a lat/lon graticule. The centre is
   given in lat/lon, UTM and USNG/MGRS.
 - **Routes and waypoints**: click to draw routes that follow mapped trails, GPX import/export,

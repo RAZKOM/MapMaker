@@ -399,6 +399,36 @@ def draw_symbol(c, kind: str, x: float, y: float, r: float = 3.2) -> None:
     c.restoreState()
 
 
+def draw_north_arrow(c, x: float, y: float, h: float) -> None:
+    """True-north arrow with its base at (x, y): split head, 'N' on top, on a faint white plate.
+
+    Web Mercator keeps true north straight up everywhere on the sheet, so the arrow never tilts.
+    """
+    w = h * 0.36
+    tip, base = y + h * 0.74, y + h * 0.08
+    c.saveState()
+    c.setDash([])
+    c.setFillColorRGB(1, 1, 1)
+    c.setFillAlpha(0.72)
+    c.roundRect(x - w - 3, y - 2, 2 * w + 6, h + 8, 4, stroke=0, fill=1)
+    c.setFillAlpha(1)
+    c.setStrokeColorRGB(0, 0, 0)
+    c.setLineWidth(0.7)
+    c.setLineJoin(1)
+    for side, fill in ((-1, (0, 0, 0)), (1, (1, 1, 1))):  # left half solid, right half open
+        p = c.beginPath()
+        p.moveTo(x, tip)
+        p.lineTo(x + side * w, base)
+        p.lineTo(x, base + h * 0.16)
+        p.close()
+        c.setFillColorRGB(*fill)
+        c.drawPath(p, stroke=1, fill=1)
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont(F_BOLD, h * 0.27)
+    c.drawCentredString(x, tip + 2.2, "N")
+    c.restoreState()
+
+
 def draw_star(c, x, y, r) -> None:
     p = c.beginPath()
     for i in range(10):
@@ -588,6 +618,10 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
         c.setLineJoin(1)
         c.setLineCap(1)
         placer = Placer()
+        # The true-north arrow sits in the top-right corner; keep labels out from under it.
+        arrow_box = (g.fx + g.fw - 34, g.fy + g.fh - 58, g.fx + g.fw - 6, g.fy + g.fh - 6)
+        if req.north_arrow:
+            placer.add(arrow_box)
 
         # Reserve room for waypoint labels first: they matter most.
         feats = features["features"] if features else []
@@ -896,6 +930,9 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
                                   y - math.cos(math.radians(ang)) * size * 0.33, text, F_REG, size,
                                   fill=st["contour_label"], halo=st["halo"], halo_w=1.5 if dark else 2.2, anchor="middle", angle=ang,
                                   halo_alpha=0.7 if dark else 0.95)
+
+        if req.north_arrow:
+            draw_north_arrow(c, (arrow_box[0] + arrow_box[2]) / 2, arrow_box[1] + 4, 34)
 
         # overview: page footprints
         if overview_frames:
@@ -1422,6 +1459,9 @@ def draw_collar(c, g: Geom, req: MapRequest, page: Page, pages: list[Page], sh: 
     c.setFillColorRGB(0, 0, 0)
     c.line(base_x, base_y, base_x, base_y + L)
     draw_star(c, base_x, base_y + L + 4, 3.6)
+    c.setFont(F_BOLD, 5.4)
+    # "TN" goes on the side away from the magnetic arrow
+    (c.drawRightString(base_x - 5, base_y + L + 2, "TN") if a_m >= 0 else c.drawString(base_x + 5, base_y + L + 2, "TN"))
     # magnetic north: half arrow
     am = math.radians(a_m)
     mx, my = base_x + math.sin(am) * L * 0.88, base_y + math.cos(am) * L * 0.88

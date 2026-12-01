@@ -41,6 +41,7 @@ class MapRequest(BaseModel):
     waymarked: bool = False
     grid: str = "utm"  # utm | latlon | both | none
     mag_lines: bool = False
+    north_arrow: bool = True  # true-north arrow drawn on the map face
     title: str = ""
     subtitle: str = ""
     notes: str = ""

@@ -4,9 +4,10 @@ Runs on its own (it does not need the web server):
 
     python -m bots.telegram_bot
 
-Needs TELEGRAM_BOT_TOKEN in .env (create a bot with @BotFather, free). Set
-TELEGRAM_ALLOWED_CHAT_IDS to a comma-separated list of chat ids so only you can use it;
-message the bot once and it will tell you your chat id.
+Needs TELEGRAM_BOT_TOKEN in .env (create a bot with @BotFather, free). The bot only works for
+the chats listed in TELEGRAM_ALLOWED_CHAT_IDS (comma-separated; a group's id covers everyone in
+that group). Until that is set it answers every message with the chat's id and nothing else;
+once it is set, everyone else is ignored. The bot never uses the Claude API.
 """
 from __future__ import annotations
 
@@ -65,11 +66,15 @@ async def handle(text: str, chat_id: int, send, send_doc) -> None:
     """Process one message. `send(chat_id, text)` and `send_doc(chat_id, name, data, caption)` do the I/O."""
     cmd, _, rest = text.strip().partition(" ")
     cmd = cmd.split("@")[0].lower()
-    if ALLOWED and chat_id not in ALLOWED:
-        await send(chat_id, f"This bot is private. (Your chat id is {chat_id}.)")
-        return
     if not ALLOWED:
-        await send(chat_id, f"Set TELEGRAM_ALLOWED_CHAT_IDS={chat_id} in .env and restart to lock this bot to you.")
+        # Not configured yet: tell whoever is setting it up which id to allow, and do nothing else.
+        await send(chat_id, f"This bot is not set up yet. Put TELEGRAM_ALLOWED_CHAT_IDS={chat_id} in .env and "
+                            "restart it to let this chat use it.")
+        return
+    if chat_id not in ALLOWED:
+        # Strangers get no reply at all; the id is logged in case the owner wants to allow it.
+        print(f"ignored a message from chat {chat_id} (not in TELEGRAM_ALLOWED_CHAT_IDS)")
+        return
     if cmd in ("/start", "/help"):
         await send(chat_id, HELP)
     elif cmd == "/where":
