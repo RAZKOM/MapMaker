@@ -153,6 +153,7 @@ default model). `CLAUDE_MODEL` and `CLAUDE_EFFORT` in `.env` change the model.
 
 ```
 python -m app.cli "Half Dome, Yosemite" --scale 25000 --base usgs_topo --lidar -o halfdome.pdf
+python -m app.cli "Half Dome, Yosemite" --styles -o styles.jpg     # every style on one picture
 python -m bots.telegram_bot                      # needs TELEGRAM_BOT_TOKEN in .env
 ```
 
@@ -162,6 +163,7 @@ The Telegram bot answers in a chat or group:
 |---|---|
 | `/map Half Dome, Yosemite 1:25000 landscape` | The map as a PDF. Options: `base=usgs_topo`, `pages=2x1`, `metric`, `a4`, `lidar`, `slopes` |
 | `/sat Enchanted Rock` | Satellite with contours and trails |
+| `/styles` or `/styles Enchanted Rock` | One picture of the place in every map style, each labelled with the word to type |
 | a `.gpx` file (in a group, put `/map` in the caption) | A map fitted to your track, with a trip sheet |
 | `/plan easy 6 mile loop with a waterfall near Asheville` | Claude plans it, then sends the written plan and the map with the route. `/plan` again adjusts it, `/reset` starts over |
 | `/where Ben Nevis` | Coordinates, grid reference, elevation, declination |

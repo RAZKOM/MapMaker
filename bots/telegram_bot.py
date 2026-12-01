@@ -1,6 +1,7 @@
 """Optional Telegram front end.
 
     /map Mount Whitney 1:24000          a printable map of a place
+    /styles                             a picture of every map style
     /plan two-day loop near Half Dome   Claude plans the trip and sends the map with the route on it
     (send a .gpx file)                  a map of your own track, with a trip sheet
 
@@ -25,7 +26,7 @@ import re
 
 import httpx
 
-from app import ai, dem, geo, magnetic, osm, render, routing, service, tiles
+from app import ai, dem, gallery, geo, magnetic, osm, render, routing, service, tiles
 from app.cli import make_map
 from app.config import LAYERS, PAPERS
 from app.models import MapRequest, PlanRequest, RouteIn, WaypointIn
@@ -39,14 +40,26 @@ FILE_API = f"https://api.telegram.org/file/bot{TOKEN}"
 
 HELP = (
     "I make printable hiking maps (PDF).\n\n"
-    "/map <place> [1:24000] [base=usgs_topo] [pages=2x1] [landscape] [metric] [a4] [lidar] [slopes]\n"
-    "/sat <place> ...  satellite with contours and trails\n"
-    "/plan <what you want to do>  I research trails, water and camps, plan the route and send the map. "
-    "Send /plan again to adjust it, /reset to start over.\n"
-    "/where <place>  coordinates, grid reference, elevation, declination\n"
-    "Send a .gpx file (in a group, put /map in its caption) for a map of your own track.\n\n"
-    "Bases: " + ", ".join(LAYERS) + "\n"
-    "Example: /map Half Dome, Yosemite 1:25000 landscape"
+    "MAPS\n"
+    "/map <place>  a topo map of the place, e.g. /map Half Dome, Yosemite\n"
+    "/sat <place>  the same on satellite, with contours and trails\n"
+    "/styles  a picture of every map style, so you can pick one\n"
+    "/styles <place>  the same, for your place\n\n"
+    "TRIPS\n"
+    "/plan <what you want to do>  I research trails, water and camps, plan a route and send the map. "
+    "/plan again adjusts it, /reset starts over\n"
+    "Send a .gpx file for a map of your own track (in a group, put /map in the file's caption)\n"
+    "/where <place>  coordinates, grid reference, elevation, declination\n\n"
+    "OPTIONS  add any of these after the place\n"
+    "1:50000  scale (default 1:24000; bigger number = more area, less detail)\n"
+    "base=usgs_topo  map style, see /styles\n"
+    "landscape  turn the page sideways\n"
+    "pages=2x1  several pages (across x down)\n"
+    "a4 / letter / tabloid  paper size\n"
+    "metric  metres and kilometres\n"
+    "slopes  tint steep ground\n"
+    "lidar  finest contours (US only)\n\n"
+    "Example: /map Half Dome, Yosemite 1:25000 base=usgs_topo landscape"
 )
 
 _plan_sessions: dict[int, str] = {}          # chat id -> planner conversation
@@ -156,6 +169,25 @@ async def cmd_map(cmd: str, rest: str, chat_id: int, api) -> None:
         return
     scale = opts.get("scale", 24000)
     await api.send_doc(chat_id, _file_name(place, scale), pdf, _caption(name, scale, warnings))
+
+
+async def cmd_styles(rest: str, chat_id: int, api) -> None:
+    """One picture showing the same place in every style, each labelled with the word to type."""
+    place, opts = parse_map_args(rest)
+    if place:
+        hits = await osm.geocode(place)
+        if not hits:
+            await api.send(chat_id, f"Could not find '{place}'.")
+            return
+        lat, lon, label = hits[0]["lat"], hits[0]["lon"], hits[0]["name"].split(",")[0]
+    else:
+        lat, lon, label = 37.7459, -119.5332, "Half Dome, Yosemite"
+    await api.send(chat_id, f"Drawing every style for {label}... up to a minute the first time.")
+    sheet = await gallery.style_sheet(lat, lon, label, opts.get("units", UNITS))
+    where = place or "<place>"
+    await api.send_photo(chat_id, "styles.jpg", sheet,
+                         f"{label} in every style. To use one: /map {where} base=usgs_topo\n"
+                         "'slopes' and 'lidar' can be added to any map. /help lists the other options.")
 
 
 async def cmd_gpx(data: bytes, filename: str, caption: str, chat_id: int, api) -> None:
@@ -277,6 +309,8 @@ async def handle(message: dict, api) -> None:
             await cmd_gpx(await api.download(doc["file_id"]), doc["file_name"], text, chat_id, api)
         elif cmd in ("/start", "/help"):
             await api.send(chat_id, HELP)
+        elif cmd == "/styles":
+            await cmd_styles(rest, chat_id, api)
         elif cmd == "/where":
             await cmd_where(rest, chat_id, api)
         elif cmd in ("/map", "/sat", "/topo"):
@@ -308,6 +342,10 @@ class TelegramAPI:
     async def send_doc(self, chat_id: int, name: str, data: bytes, caption: str) -> None:
         await self.http.post(f"{API}/sendDocument", data={"chat_id": str(chat_id), "caption": caption},
                              files={"document": (name, data, "application/pdf")}, timeout=240.0)
+
+    async def send_photo(self, chat_id: int, name: str, data: bytes, caption: str) -> None:
+        await self.http.post(f"{API}/sendPhoto", data={"chat_id": str(chat_id), "caption": caption[:1000]},
+                             files={"photo": (name, data, "image/jpeg")}, timeout=240.0)
 
     async def download(self, file_id: str) -> bytes:
         info = (await self.http.get(f"{API}/getFile", params={"file_id": file_id})).json()

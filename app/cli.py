@@ -9,7 +9,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from . import osm, render, service, tiles
+from . import gallery, osm, render, service, tiles
 from .config import LAYERS, PAPERS
 from .models import MapRequest
 
@@ -45,6 +45,8 @@ def main() -> int:
     ap.add_argument("--mag-lines", action="store_true", help="Draw magnetic north lines")
     ap.add_argument("--lidar", action="store_true", help="Use USGS lidar elevation for contours (US only)")
     ap.add_argument("--slopes", action="store_true", help="Tint slopes of 27 degrees and steeper")
+    ap.add_argument("--styles", action="store_true",
+                    help="Instead of a map, write a JPEG showing the place in every style (use -o styles.jpg)")
     a = ap.parse_args()
     try:
         cols, rows = (int(v) for v in a.pages.lower().split("x"))
@@ -53,6 +55,13 @@ def main() -> int:
 
     async def run():
         try:
+            if a.styles:
+                hits = await osm.geocode(a.place)
+                if not hits:
+                    raise LookupError(f"Could not find '{a.place}'.")
+                sheet = await gallery.style_sheet(hits[0]["lat"], hits[0]["lon"], hits[0]["name"].split(",")[0],
+                                                  "metric" if a.metric else "imperial")
+                return sheet, [], hits[0]["name"]
             return await make_map(a.place, scale=a.scale, base=a.base, paper=a.paper,
                                   orientation="landscape" if a.landscape else "portrait",
                                   units="metric" if a.metric else "imperial", cols=cols, rows=rows,

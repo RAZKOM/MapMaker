@@ -100,6 +100,11 @@ _3DEP_AREAS = [(24.0, -125.5, 49.8, -66.0), (51.0, -180.0, 72.0, -129.0), (18.5,
 LIDAR_MAX_SIDE = 2600  # pixels per side per request (the service allows 8000; this keeps downloads near 25 MB)
 
 
+def lidar_covers(lat: float, lon: float) -> bool:
+    """Roughly whether USGS 3DEP has data at a point."""
+    return any(s <= lat <= n and w <= lon <= e for s, w, n, e in _3DEP_AREAS)
+
+
 async def lidar_grid(bbox, scale: float, lat: float):
     """High-resolution elevation from USGS 3DEP: 1 m lidar where it has been flown, 10 m elsewhere.
 
@@ -107,8 +112,7 @@ async def lidar_grid(bbox, scale: float, lat: float):
     inch. Returns the same (array, bbox, pixel size) shape as dem_grid, or None when the area
     is outside coverage. Raises RuntimeError when the service fails.
     """
-    lon = float(geo.merc_to_lonlat((bbox[0] + bbox[2]) / 2, 0)[0])
-    if not any(s_ <= lat <= n_ and w_ <= lon <= e_ for s_, w_, n_, e_ in _3DEP_AREAS):
+    if not lidar_covers(lat, float(geo.merc_to_lonlat((bbox[0] + bbox[2]) / 2, 0)[0])):
         return None
     px = max(1.0, scale * 0.0254 / 200.0) / math.cos(math.radians(lat))  # mercator metres per pixel
     while (bbox[2] - bbox[0]) / px > LIDAR_MAX_SIDE or (bbox[3] - bbox[1]) / px > LIDAR_MAX_SIDE:

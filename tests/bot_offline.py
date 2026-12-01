@@ -23,7 +23,10 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 class FakeTelegram:
     def __init__(self, files=None):
-        self.sent, self.docs, self.edits, self.files = [], [], [], files or {}
+        self.sent, self.docs, self.edits, self.photos, self.files = [], [], [], [], files or {}
+
+    async def send_photo(self, chat_id, name, data, caption):
+        self.photos.append((chat_id, name, data, caption))
 
     async def send(self, chat_id, text):
         self.sent.append((chat_id, text))
@@ -114,6 +117,16 @@ async def main() -> int:
     api = FakeTelegram()
     await tb.handle(msg(-100, "/map@SomeBot Mount Whitney 1:24000 base=usgs_topo"), api)
     check("/map sends a PDF", len(api.docs) == 1 and api.docs[0][2][:5] == b"%PDF-")
+
+    # /styles: one labelled picture of every style
+    api = FakeTelegram()
+    await tb.handle(msg(-100, "/styles"), api)
+    ok = len(api.photos) == 1 and api.photos[0][2][:3] == b"\xff\xd8\xff"
+    check("/styles sends a JPEG of every style", ok)
+    if ok:
+        (OUT / "bot_styles.jpg").write_bytes(api.photos[0][2])
+    await tb.handle(msg(-100, "/help"), api)
+    check("/help points at /styles and explains the options", "/styles" in api.sent[-1][1] and "landscape" in api.sent[-1][1])
 
     # GPX upload (as a group would send it: a document with /map in the caption)
     line = (await routing.snap_route([[-119.5584, 37.7325], [-119.5331, 37.7249]], "hiking"))["coords"]

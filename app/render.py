@@ -1958,6 +1958,25 @@ async def render_pdf(req: MapRequest, progress=None, preview: bool = False) -> t
     return buf.getvalue(), sh.warnings, meta
 
 
+async def render_frame(req: MapRequest, w_in: float = 3.2, h_in: float = 2.4, dpi: float = 160) -> bytes:
+    """Only the map area (no margin, no collar) as a PNG, drawn by the same code as a full sheet.
+
+    Used for style samples. The scale is honoured, so a 3.2 inch wide frame at 1:24,000 shows
+    about 2 km of ground.
+    """
+    g = Geom(w_in * PT, h_in * PT, 0, 0, 0, 0, 0, w_in * PT, h_in * PT)
+    one = req.model_copy(update={"cols": 1, "rows": 1, "trip_sheet": False})
+    page = layout_pages(one, g)[0]
+    quiet = lambda msg: None  # noqa: E731
+    sh = await gather_shared(one, True, quiet)
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pagesize=(g.pw, g.ph), pageCompression=1)
+    await draw_map_page(c, one, g, page, [page], sh, quiet)
+    c.showPage()
+    c.save()
+    return await run_cpu(pdf_to_png, buf.getvalue(), dpi)
+
+
 def pdf_to_png(pdf: bytes, dpi: int = 110, page: int = 0) -> bytes:
     import pypdfium2 as pdfium
 
