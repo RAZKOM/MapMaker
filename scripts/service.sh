@@ -46,7 +46,12 @@ mac_plist() {  # name, then the full command line
   } > "$AGENTS/com.mapmaker.$name.plist"
 }
 
-mac_stop() { launchctl bootout "$DOMAIN/com.mapmaker.$1" 2>/dev/null || true; }
+mac_stop() {
+  launchctl bootout "$DOMAIN/com.mapmaker.$1" 2>/dev/null || return 0
+  # bootout returns before the process has gone; starting again too early fails
+  i=0
+  while launchctl print "$DOMAIN/com.mapmaker.$1" >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 0.5; i=$((i + 1)); done
+}
 mac_start() {
   launchctl bootstrap "$DOMAIN" "$AGENTS/com.mapmaker.$1.plist" 2>/dev/null ||
     launchctl load -w "$AGENTS/com.mapmaker.$1.plist"
