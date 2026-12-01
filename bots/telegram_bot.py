@@ -96,6 +96,25 @@ def _caption(title: str, scale: int, warnings: list[str]) -> str:
     return text[:1000]
 
 
+def _plain(markdown: str) -> str:
+    """Telegram shows messages as plain text here, so turn the plan's markdown into something readable."""
+    out = []
+    for line in markdown.replace("\r", "").split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            line = stripped.lstrip("#").strip().upper()
+        elif stripped[:2] in ("- ", "* "):
+            line = line[: len(line) - len(stripped)] + "• " + stripped[2:]
+        out.append(re.sub(r"\*\*(.+?)\*\*", r"\1", line).replace("`", ""))
+    return "\n".join(out)
+
+
+def _fits(req: MapRequest, points: list[list[float]]) -> bool:
+    """True when every [lon, lat] point lands inside the sheet(s) the request describes."""
+    boxes = [p.bbox_ll() for p in render.layout_pages(req)]
+    return all(any(s <= lat <= n and w <= lon <= e for s, w, n, e in boxes) for lon, lat in (pt[:2] for pt in points))
+
+
 async def _sheet_for(points: list[list[float]], opts: dict, **extra) -> MapRequest:
     """A one-page sheet around the given [lon, lat] points, honouring any options the user typed."""
     base = opts.get("base", "opentopo")
@@ -198,8 +217,9 @@ async def cmd_plan(rest: str, chat_id: int, api) -> None:
             return
         text = text.strip()
         if text:
-            for i in range(0, len(text), 3900):
-                await api.send(chat_id, text[i:i + 3900])
+            readable = _plain(text)
+            for i in range(0, len(readable), 3900):
+                await api.send(chat_id, readable[i:i + 3900])
         if not plan:
             if not text:
                 await api.send(chat_id, "The planner finished without a plan. Try describing the trip differently.")
@@ -214,11 +234,18 @@ async def cmd_plan(rest: str, chat_id: int, api) -> None:
         req = await _sheet_for(points, {}, title=plan["title"][:60], subtitle=plan.get("subtitle", "")[:80],
                                routes=routes, waypoints=waypoints, trip_sheet=True, plan_text=text)
         m = plan.get("map") or {}
-        if m.get("scale") and m.get("center_lat") is not None and max(m.get("cols") or 1, m.get("rows") or 1) > 1:
-            # the planner asked for a multi-page set; honour it, within reason
-            req = req.model_copy(update={"lat": m["center_lat"], "lon": m["center_lon"], "scale": int(m["scale"]),
-                                         "orientation": m.get("orientation") or req.orientation,
-                                         "cols": min(3, m.get("cols") or 1), "rows": min(3, m.get("rows") or 1)})
+        if m.get("scale") and m.get("center_lat") is not None:
+            # Use the sheet the planner chose (its write-up refers to it), as long as everything is on it.
+            try:
+                chosen = req.model_copy(update={
+                    "lat": m["center_lat"], "lon": m["center_lon"], "scale": int(m["scale"]),
+                    "orientation": m.get("orientation") or req.orientation,
+                    "cols": min(3, max(1, m.get("cols") or 1)), "rows": min(3, max(1, m.get("rows") or 1))})
+                chosen = MapRequest(**chosen.model_dump())  # re-validate the planner's numbers
+                if _fits(chosen, points):
+                    req = chosen
+            except ValueError:
+                pass
         pdf, warnings, _ = await render.render_pdf(req)
         await api.send_doc(chat_id, _file_name(plan["title"], req.scale), pdf, _caption(plan["title"], req.scale, warnings))
 

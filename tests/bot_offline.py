@@ -133,6 +133,7 @@ async def main() -> int:
         await tb.handle(msg(-100, "/plan day hike to Nevada Fall"), api)
         texts = [t for _, t in api.sent]
         check("/plan sends the written plan", any("Carry water" in t for t in texts))
+        check("plan text is readable in Telegram (no raw markdown)", any("NEVADA FALL" in t and "• Start early." in t for t in texts))
         check("/plan sends a PDF with the route", len(api.docs) == 1 and api.docs[0][2][:5] == b"%PDF-")
         check("/plan showed progress", any("Routing" in e or "drawing" in e for e in api.edits))
         if api.docs:
