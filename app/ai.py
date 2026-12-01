@@ -16,7 +16,7 @@ import uuid
 
 import anthropic
 
-from . import dem, geo, magnetic, osm, routing, weather
+from . import dem, geo, magnetic, osm, routing, water, weather
 from .config import CLAUDE_EFFORT, CLAUDE_MODEL
 
 MAX_TURNS = 28
@@ -29,9 +29,10 @@ PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "cla
 
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 
-SYSTEM = """You are the trip-planning assistant inside a self-hosted hiking map printer. The person using it \
-is preparing a printed topographic map, and usually a trip sheet, for a real outing, so what you put on the map \
-will be relied on in the field.
+SYSTEM = """You are the trip-planning assistant inside a self-hosted map printer for outdoor trips: hiking and \
+backpacking, and also paddling (kayak, canoe, packraft, paddleboard) and sailing. The person using it is preparing a \
+printed topographic map, and usually a trip sheet, for a real outing, so what you put on the map will be relied on \
+in the field.
 
 What you can do
 - Look up places, trails, water sources, campsites, trailheads and peaks from OpenStreetMap; route along mapped \
@@ -55,6 +56,27 @@ and name the source; when you cannot, list what the person has to verify themsel
 likely, water, camps, bail-out points, summits and passes, hazards. A dozen good ones beat forty.
 - Choose map settings that fit the route: one sheet at 1:24,000 to 1:50,000 when it fits, otherwise the scale or \
 page grid that does.
+
+On the water
+- A trip by boat is routed on water, never on trails or roads: call plan_route with profile "paddle" (kayak, canoe, \
+raft, paddleboard) or "sail" (sailing and motor boats, keeps well off the shore). Put the waypoints on the water or \
+at the water's edge: the put-in, the take-out, and any island, camp or channel the line should pass. Use a separate \
+plan_route on a foot profile for a portage, a shuttle walk or a hike from a landing.
+- A paddler follows the shore; a long open crossing is a decision, not a default. The router takes the shortest \
+water, so add waypoints along the shore unless the person asked for a crossing, and say how far from land any \
+crossing gets.
+- Read the result's "method": "river" followed mapped river centre lines, "water" crossed mapped lakes or sea, \
+"open" is open sea with straight legs, and "direct" means the router could not confirm water there, so fix the \
+waypoints. The router knows nothing about depth, tides, currents, rapids or whether a river has enough water.
+- Find launches and hazards with find_water_features, and treat every weir, dam, waterfall, rapid and lock in \
+"hazards_on_route" as something the plan must deal with: a portage, a scout, or a different section. Make each a \
+waypoint of kind "hazard" or "portage".
+- Conditions decide a water trip. Check wind and gusts with get_weather for any open crossing, waves with \
+get_marine_forecast on the sea or a very large lake, and river level with get_river_gauges in the United States; \
+search the web for the runnable flow range, tide times, dam releases and local rules, and name what the person must \
+check on the day. State the direction of travel on a river (downstream unless asked otherwise) and give times at a \
+realistic pace for the craft, not the router's still-water figure, when current or wind will matter.
+- Use nautical miles and knots for sailing; the trip sheet prints true and magnetic courses for each straight leg.
 
 Final answer
 After submit_plan, write the plan for the person in concise markdown: an overview, a per-day or per-leg breakdown \
@@ -89,19 +111,39 @@ TOOLS = [
            "kinds": {"type": "array", "items": {"type": "string", "enum": list(osm.POI_KINDS)},
                      "description": "Optional filter; omit for everything"}},
           ["lat", "lon"]),
-    _tool("plan_route", "Route on foot along mapped trails through an ordered list of waypoints (BRouter), then "
-          "measure it against the elevation model. Returns a route_id plus distance, ascent, descent, elevation "
-          "range, a Naismith moving-time estimate and sample points along the line. For a loop, repeat the "
-          "first waypoint at the end. If 'snapped' is false the router could not follow trails and the line is "
-          "straight segments - adjust the waypoints and try again.",
+    _tool("plan_route", "Route through an ordered list of waypoints and measure the result. On foot (the "
+          "default) it follows mapped trails and returns distance, ascent, descent, elevation range, a Naismith "
+          "moving-time estimate and sample points along the line. With profile 'paddle' or 'sail' it routes over "
+          "water instead - river centre lines, lakes and the sea, never land - and returns distance, time at a "
+          "still-water cruising speed, the method used and any weirs, dams, rapids or locks on the line. For a "
+          "loop, repeat the first waypoint at the end. If 'snapped' is false the router could not follow trails "
+          "or water and the line is straight segments - adjust the waypoints and try again.",
           {"name": {"type": "string", "description": "Short label shown in the map legend, e.g. 'Day 1'"},
            "waypoints": {"type": "array", "minItems": 2,
                          "items": {"type": "object", "properties": _LATLON, "required": ["lat", "lon"],
                                    "additionalProperties": False}},
            "profile": {"type": "string", "enum": list(routing.PROFILES),
-                       "description": "hiking (default, prefers trails), trekking (tracks and easy paths), "
-                                      "shortest"}},
+                       "description": "On foot: hiking (default, prefers trails), trekking (tracks and easy "
+                                      "paths), shortest. On water: paddle (kayak, canoe, raft, paddleboard), "
+                                      "sail (sailing and motor boats)"}},
           ["name", "waypoints"]),
+    _tool("find_water_features", "List what matters to a boat within a radius of a point, nearest first, from "
+          "OpenStreetMap: boat ramps, canoe and kayak access points, marinas, harbours, anchorages, moorings, boat "
+          "rental, and the hazards - weirs, dams, waterfalls, rapids, locks. Use it to choose a put-in and take-out "
+          "and to find what lies between them. An empty list means nothing is mapped, not that nothing exists.",
+          {**_LATLON, "radius_km": {"type": "number", "description": "Search radius, 0.5-50 km (default 10)"},
+           "kinds": {"type": "array", "items": {"type": "string", "enum": list(osm.WATER_FEATURES)},
+                     "description": "Optional filter; omit for everything"}},
+          ["lat", "lon"]),
+    _tool("get_marine_forecast", "Daily wave and swell forecast for a point on the sea or a very large lake for "
+          "up to 8 days (Open-Meteo Marine): maximum wave height, direction and period, wind waves, swell. Wind "
+          "itself comes from get_weather. Tides and currents are not included.",
+          {**_LATLON, "days": {"type": "integer", "description": "1-8, default 7"}}, ["lat", "lon"]),
+    _tool("get_river_gauges", "Live river flow (cubic feet per second) and gauge height from USGS stream gauges "
+          "near a point, nearest first. United States only. Gives the current reading, not whether that level is "
+          "runnable - look up the recommended range for the stretch.",
+          {**_LATLON, "radius_km": {"type": "number", "description": "Search radius, 2-80 km (default 25)"}},
+          ["lat", "lon"]),
     _tool("get_elevation", "Ground elevation in metres for up to 50 points, from the terrain model.",
           {"points": {"type": "array", "minItems": 1, "maxItems": 50,
                       "items": {"type": "object", "properties": _LATLON, "required": ["lat", "lon"],
@@ -130,7 +172,8 @@ TOOLS = [
                                                   "kind": {"type": "string",
                                                            "enum": ["trailhead", "junction", "water", "camp",
                                                                     "summit", "pass", "hazard", "bailout",
-                                                                    "viewpoint", "other"]},
+                                                                    "viewpoint", "put_in", "take_out", "portage",
+                                                                    "harbour", "anchorage", "other"]},
                                                   "note": {"type": "string",
                                                            "description": "Short note printed in the waypoint "
                                                                           "table"}},
@@ -221,12 +264,31 @@ async def _t_plan_route(a: dict, ctx: dict):
     for w in a["waypoints"]:
         _check_ll(w["lat"], w["lon"])
         pts.append([w["lon"], w["lat"]])
-    res = await routing.snap_route(pts, a.get("profile", "hiking"))
-    stats = await routing.route_stats(res["coords"])
+    profile = a.get("profile", "hiking")
+    mode = routing.mode_of(profile)
+    res = await routing.snap_route(pts, profile)
+    stats = await routing.route_stats(res["coords"], mode=mode)
     rid = "r" + uuid.uuid4().hex[:8]
-    ROUTES[rid] = {"route_id": rid, "name": a["name"], "coords": res["coords"], "stats": stats,
+    ROUTES[rid] = {"route_id": rid, "name": a["name"], "coords": res["coords"], "stats": stats, "mode": mode,
                    "snapped": res["snapped"], "created": time.time()}
     total = stats["distance_m"]
+    if mode != "foot":
+        line = res["coords"]
+        step = max(1, len(line) // 12)
+        return {
+            "route_id": rid, "travel": mode, "snapped_to_water": res["snapped"], "method": res.get("method"),
+            "note": res.get("note"),
+            "distance_km": round(total / 1000, 2), "distance_mi": round(total / 1609.344, 2),
+            "distance_nm": round(total / water.NM, 2),
+            "still_water_hours": stats.get("naismith_hours"), "assumed_speed_kmh": stats.get("speed_kmh"),
+            "put_in_ele_m": stats.get("start_ele_m"), "take_out_ele_m": stats.get("end_ele_m"),
+            "hazards_on_route": [{"kind": h["kind"], "name": h.get("name"), "lat": h["lat"], "lon": h["lon"],
+                                  "km_along": round(h["m_along"] / 1000, 2),
+                                  **({"grade": h["grade"]} if h.get("grade") else {})}
+                                 for h in res.get("hazards", [])],
+            "points_along_route": [{"lat": round(c[1], 5), "lon": round(c[0], 5)} for c in line[::step] + [line[-1]]],
+            "caution": water.CAVEAT,
+        }
     samples = []
     prof = stats.get("profile") or []
     if prof:
@@ -258,6 +320,22 @@ async def _t_get_weather(a: dict, ctx: dict):
     return await weather.forecast(a["lat"], a["lon"], ctx["units"], int(a.get("days", 10)))
 
 
+async def _t_find_water_features(a: dict, _ctx: dict):
+    _check_ll(a["lat"], a["lon"])
+    res = await osm.find_water_features(a["lat"], a["lon"], a.get("radius_km", 10.0), a.get("kinds"))
+    return res or "Nothing of these kinds is mapped within this radius."
+
+
+async def _t_get_marine_forecast(a: dict, ctx: dict):
+    _check_ll(a["lat"], a["lon"])
+    return await weather.marine(a["lat"], a["lon"], ctx["units"], int(a.get("days", 7)))
+
+
+async def _t_get_river_gauges(a: dict, _ctx: dict):
+    _check_ll(a["lat"], a["lon"])
+    return await weather.river_gauges(a["lat"], a["lon"], a.get("radius_km", 25.0))
+
+
 async def _t_get_declination(a: dict, _ctx: dict):
     _check_ll(a["lat"], a["lon"])
     date = dt.date.fromisoformat(a["date"]) if a.get("date") else None
@@ -272,7 +350,8 @@ async def _t_submit_plan(a: dict, ctx: dict):
             missing.append(r["route_id"])
             continue
         routes.append({"route_id": stored["route_id"], "name": r.get("name") or stored["name"],
-                       "coords": stored["coords"], "stats": {k: v for k, v in stored["stats"].items()}})
+                       "coords": stored["coords"], "mode": stored.get("mode", "foot"),
+                       "stats": {k: v for k, v in stored["stats"].items()}})
     if missing:
         raise ValueError(f"unknown route_id(s): {missing}. Use ids returned by plan_route in this conversation.")
     for w in a["waypoints"]:
@@ -288,12 +367,15 @@ async def _t_submit_plan(a: dict, ctx: dict):
 
 HANDLERS = {"geocode": _t_geocode, "find_trails": _t_find_trails, "find_pois": _t_find_pois,
             "plan_route": _t_plan_route, "get_elevation": _t_get_elevation, "get_weather": _t_get_weather,
-            "get_declination": _t_get_declination, "submit_plan": _t_submit_plan}
+            "get_declination": _t_get_declination, "submit_plan": _t_submit_plan,
+            "find_water_features": _t_find_water_features, "get_marine_forecast": _t_get_marine_forecast,
+            "get_river_gauges": _t_get_river_gauges}
 SCHEMAS = {t["name"]: t["input_schema"] for t in TOOLS}
 LABELS = {"geocode": "Looking up", "find_trails": "Finding trails near", "find_pois": "Finding water, camps and "
           "landmarks near", "plan_route": "Routing", "get_elevation": "Reading elevations",
           "get_weather": "Fetching forecast for", "get_declination": "Computing declination",
-          "submit_plan": "Placing the plan on the map"}
+          "submit_plan": "Placing the plan on the map", "find_water_features": "Finding launches and hazards near",
+          "get_marine_forecast": "Fetching the wave forecast for", "get_river_gauges": "Reading river gauges near"}
 
 
 def _describe(name: str, a: dict) -> str:
@@ -301,10 +383,12 @@ def _describe(name: str, a: dict) -> str:
     try:
         if name == "geocode":
             return f"{label} \"{a['query']}\""
-        if name in ("find_trails", "find_pois", "get_weather"):
+        if name in ("find_trails", "find_pois", "get_weather", "find_water_features", "get_marine_forecast",
+                    "get_river_gauges"):
             return f"{label} {a['lat']:.3f}, {a['lon']:.3f}"
         if name == "plan_route":
-            return f"{label} \"{a['name']}\" through {len(a['waypoints'])} points"
+            how = {"paddle": " by water", "sail": " by sea"}.get(a.get("profile"), "")
+            return f"{label} \"{a['name']}\"{how} through {len(a['waypoints'])} points"
     except Exception:
         pass
     return label

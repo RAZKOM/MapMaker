@@ -103,3 +103,25 @@ class Browser:
     def close(self) -> None:
         self.proc.terminate()
         shutil.rmtree(self.profile, ignore_errors=True)
+
+
+def paddle_route(b: "Browser", timeout: float = 420) -> str:
+    """Draw a two-point paddling route in the middle of Lake Tahoe; returns its summary line ('' on failure)."""
+    b.js("document.getElementById('search').value='Lake Tahoe'; document.getElementById('search-form').requestSubmit()")
+    b.wait_for("document.querySelectorAll('#search-results li').length > 0 && "
+               "!document.querySelector('#search-results li').textContent.startsWith('Searching')", 60, "lake search")
+    b.js("document.querySelector('#search-results li').click()")
+    time.sleep(2.0)
+    b.set_value("profile", "paddle")
+    b.js("document.getElementById('mode-route').click()")
+    cx, cy = b.js("(() => { const r = document.getElementById('map').getBoundingClientRect(); "
+                  "return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()")
+    b.click(cx, cy)
+    time.sleep(0.6)
+    b.click(cx + 70, cy - 50)
+    found = "[...document.querySelectorAll('#route-list .meta')].find((m) => /paddling/.test(m.textContent))"
+    b.wait_for(f"!!{found}", timeout, "water route")
+    summary = b.js(f"({found} || {{}}).textContent") or ""
+    note = b.js(f"(({found} || document.body).parentElement.querySelector('.note') || {{}}).textContent") or ""
+    b.js("document.getElementById('mode-route').click()")
+    return "" if "straight" in note else summary  # straight lines mean the router found no water

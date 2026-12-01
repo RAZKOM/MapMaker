@@ -47,6 +47,7 @@ HELP = (
     "/styles <place>  the same, for your place\n\n"
     "TRIPS\n"
     "/plan <what you want to do>  I research trails, water and camps, plan a route and send the map. "
+    "Hikes, and kayak, canoe or sailing trips (those are routed on the water). "
     "/plan again adjusts it, /reset starts over\n"
     "Send a .gpx file for a map of your own track (in a group, put /map in the file's caption)\n"
     "/where <place>  coordinates, grid reference, elevation, declination\n\n"
@@ -123,9 +124,12 @@ def _plain(markdown: str) -> str:
 
 
 def _fits(req: MapRequest, points: list[list[float]]) -> bool:
-    """True when every [lon, lat] point lands inside the sheet(s) the request describes."""
+    """True when every [lon, lat] point lands inside the sheet(s) the request describes, clear of the outer edge."""
     boxes = [p.bbox_ll() for p in render.layout_pages(req)]
-    return all(any(s <= lat <= n and w <= lon <= e for s, w, n, e in boxes) for lon, lat in (pt[:2] for pt in points))
+    s0, w0, n0, e0 = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    my, mx = (n0 - s0) * 0.03, (e0 - w0) * 0.03  # a waypoint on the neat line loses its label
+    return all(s0 + my <= lat <= n0 - my and w0 + mx <= lon <= e0 - mx
+               and any(s <= lat <= n and w <= lon <= e for s, w, n, e in boxes) for lon, lat in (pt[:2] for pt in points))
 
 
 async def _sheet_for(points: list[list[float]], opts: dict, **extra) -> MapRequest:
@@ -211,7 +215,8 @@ async def cmd_gpx(data: bytes, filename: str, caption: str, chat_id: int, api) -
 
 async def cmd_plan(rest: str, chat_id: int, api) -> None:
     if not rest:
-        await api.send(chat_id, "Tell me the trip, e.g. /plan easy 6 mile loop with a waterfall near Asheville, this Saturday")
+        await api.send(chat_id, "Tell me the trip, e.g. /plan easy 6 mile loop with a waterfall near Asheville, this Saturday\n"
+                                "or /plan half-day kayak trip on Lady Bird Lake in Austin")
         return
     if not ai.status()["enabled"]:
         await api.send(chat_id, "Planning is switched off: there is no ANTHROPIC_API_KEY in .env on the computer running me.")
@@ -256,7 +261,8 @@ async def cmd_plan(rest: str, chat_id: int, api) -> None:
             if not text:
                 await api.send(chat_id, "The planner finished without a plan. Try describing the trip differently.")
             return
-        routes = [RouteIn(name=r["name"][:40], coords=r["coords"]) for r in plan["routes"] if len(r["coords"]) >= 2]
+        routes = [RouteIn(name=r["name"][:40], coords=r["coords"], mode=r.get("mode", "foot"))
+                  for r in plan["routes"] if len(r["coords"]) >= 2]
         waypoints = [WaypointIn(**w) for w in plan["waypoints"]]
         points = [c for r in routes for c in r.coords] + [[w.lon, w.lat] for w in waypoints]
         if not points:

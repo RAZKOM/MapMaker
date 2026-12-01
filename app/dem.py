@@ -65,6 +65,20 @@ def dem_zoom_for(scale: float, lat: float, bbox, max_tiles: int = 360) -> int:
     return z
 
 
+# Land below sea level that is worth contouring (south, west, north, east): Death Valley and the
+# Salton Sea, the Dead Sea rift, the Caspian shore, Danakil, Turpan, Qattara, the Dutch polders,
+# Lake Eyre, New Orleans. Everywhere else anything under sea level is sea bed, where the tiles
+# hold coarse bathymetry and, at dataset seams, spikes thousands of metres deep.
+_BELOW_SEA = [(31.5, -118.5, 37.5, -114.5), (29.0, 34.5, 34.0, 36.5), (35.0, 43.0, 49.0, 57.0),
+              (10.0, 39.0, 16.0, 43.5), (41.5, 87.5, 44.0, 91.5), (27.5, 25.5, 31.0, 30.0),
+              (50.5, 2.5, 54.0, 7.5), (-30.5, 135.0, -26.5, 139.5), (29.0, -91.5, 30.6, -89.0)]
+
+
+def sea_floor(lat: float, lon: float) -> float:
+    """Lowest elevation kept at a place: 0 (flatten the sea bed) unless real land lies below sea level."""
+    return -500.0 if any(s <= lat <= n and w <= lon <= e for s, w, n, e in _BELOW_SEA) else 0.0
+
+
 async def dem_grid(bbox, z: int):
     """Elevation grid covering a mercator bbox.
 
@@ -86,6 +100,8 @@ async def dem_grid(bbox, z: int):
             arr[(y - ty0) * 256:(y - ty0 + 1) * 256, (x - tx0) * 256:(x - tx0 + 1) * 256] = t
     if np.isnan(arr).any():
         arr = np.where(np.isnan(arr), np.nanmedian(arr), arr).astype(np.float32)
+    lon, lat = geo.merc_to_lonlat((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+    arr = np.maximum(arr, np.float32(sea_floor(float(lat), float(lon))))
     px = 2 * geo.MERC_MAX / (256 * (1 << z))
     minx = tx0 * 256 * px - geo.MERC_MAX
     maxy = geo.MERC_MAX - ty0 * 256 * px
@@ -241,6 +257,8 @@ def contours(arr: np.ndarray, grid_bbox, px: float, interval_m: float, index_eve
     out = []
     for k in range(k0, k1 + 1):
         level = k * interval_m
+        if k == 0 and lo >= 0:
+            continue  # nothing lies below: the zero line would only trace the shore of a flattened sea
         lines = [ln for ln in gen.lines(level) if len(ln) >= 2]
         if lines:
             out.append((level, k % index_every == 0, lines))

@@ -15,7 +15,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.pdfgen.canvas import FILL_EVEN_ODD
 
-from . import dem, geo, magnetic, osm, routing, tiles, weather
+from . import dem, geo, magnetic, osm, routing, tiles, water, weather
 from .config import AUX_LAYERS, FONT_DIR, LAYERS, MAX_RASTER_PIXELS, PAPERS
 from .models import MapRequest
 from .runtime import run_cpu
@@ -281,9 +281,11 @@ def fmt_ele(m: float | None, units: str, with_unit: bool = True) -> str:
     return f"{m:,.0f}" + (" m" if with_unit else "")
 
 
-def fmt_dist(m: float | None, units: str) -> str:
+def fmt_dist(m: float | None, units: str, mode: str = "foot") -> str:
     if m is None:
         return "-"
+    if mode == "sail":  # passages are measured in nautical miles whatever the land units
+        return f"{m / water.NM:.1f} nm"
     if units == "imperial":
         return f"{m / MILE:.1f} mi"
     return f"{m / 1000:.1f} km"
@@ -991,7 +993,7 @@ async def draw_map_page(c, req: MapRequest, g: Geom, page: Page, pages: list[Pag
 def _draw_route_marks(c, xf: Xf, r, col, units: str, placer: Placer) -> None:
     cum = geo.cumulative_distance(r.coords)
     total = float(cum[-1])
-    unit_m = MILE if units == "imperial" else 1000.0
+    unit_m = water.NM if r.mode == "sail" else (MILE if units == "imperial" else 1000.0)
     n_units = total / unit_m
     step = 1 if n_units <= 24 else (5 if n_units <= 120 else 10)
     arr = np.asarray([c_[:2] for c_ in r.coords], dtype=float)
@@ -1713,19 +1715,61 @@ def draw_trip_sheet(c, g: Geom, req: MapRequest, sh: Shared) -> None:
         for r, s in zip(req.routes, sh.route_stats):
             if not s:
                 continue
-            rows.append([r.name, fmt_dist(s["distance_m"], req.units), "+" + fmt_ele(s.get("ascent_m"), req.units),
-                         "-" + fmt_ele(s.get("descent_m"), req.units),
-                         f"{fmt_ele(s.get('min_ele_m'), req.units, False)} - {fmt_ele(s.get('max_ele_m'), req.units)}",
-                         routing.fmt_hours(s.get("naismith_hours"))])
+            mode = s.get("mode", "foot")
+            if mode == "foot":
+                rows.append([r.name, fmt_dist(s["distance_m"], req.units), "+" + fmt_ele(s.get("ascent_m"), req.units),
+                             "-" + fmt_ele(s.get("descent_m"), req.units),
+                             f"{fmt_ele(s.get('min_ele_m'), req.units, False)} - {fmt_ele(s.get('max_ele_m'), req.units)}",
+                             routing.fmt_hours(s.get("naismith_hours"))])
+            else:
+                a, b = s.get("start_ele_m"), s.get("end_ele_m")
+                levels = (f"{fmt_ele(a, req.units, False)} to {fmt_ele(b, req.units)}"
+                          if a is not None and b is not None and abs(a - b) >= 3 else "-")
+                rows.append([f"{r.name} ({mode})", fmt_dist(s["distance_m"], req.units, mode), "-", "-", levels,
+                             routing.fmt_hours(s.get("naismith_hours"))])
         table([("Route", 0.30, "l"), ("Distance", 0.12, "r"), ("Ascent", 0.13, "r"), ("Descent", 0.13, "r"),
                ("Elevation range", 0.18, "r"), ("Moving time*", 0.14, "r")], rows)
+        modes = {s.get("mode", "foot") for s in stats}
+        notes_ = []
+        if "foot" in modes:
+            notes_.append("* On foot, Naismith's rule: 5 km/h plus 1 h per 600 m of ascent. No breaks, pack weight, "
+                          "snow or off-trail travel included - pad generously.")
+        if "paddle" in modes:
+            notes_.append("* Paddling at 4.5 km/h (2.8 mph) on still water. Wind, current, portages and breaks are "
+                          "not included. Elevations are put-in to take-out, from the terrain model.")
+        if "sail" in modes:
+            notes_.append("* Under way at 5 knots through the water. Tide, current, tacking and sea state are not "
+                          "included.")
+        if modes & {"paddle", "sail"}:
+            notes_.append("  " + water.CAVEAT)
         c.setFont(F_ITAL, 6.4)
         c.setFillColorRGB(0.35, 0.35, 0.35)
-        need(10)
-        c.drawString(x0, y - 4, "* Naismith's rule: 5 km/h plus 1 h per 600 m of ascent. No breaks, pack weight, snow or "
-                                "off-trail travel included - pad generously.")
+        for ln in notes_:
+            need(9)
+            c.drawString(x0, y - 4, ln)
+            y -= 8
         c.setFillColorRGB(0, 0, 0)
-        y -= 12
+        y -= 4
+        # courses to steer for crossings and passages (not for winding rivers)
+        for r, s in zip(req.routes, sh.route_stats):
+            if not s or s.get("mode", "foot") == "foot":
+                continue
+            legs = water.legs(r.coords)
+            if not legs:
+                continue
+            decl = sh.decl["declination"]
+            speed = s.get("speed_kmh") or water.MODES[s["mode"]]
+            rows = [[i + 1, f"{lg['bearing']:03.0f}° T", f"{(lg['bearing'] - decl) % 360:03.0f}° M",
+                     fmt_dist(lg["distance_m"], req.units, s["mode"]),
+                     routing.fmt_hours(lg["distance_m"] / 1000.0 / speed),
+                     f"{lg['to'][1]:.5f}, {lg['to'][0]:.5f}"] for i, lg in enumerate(legs)]
+            need(40)
+            c.setFont(F_BOLD, 7.6)
+            c.drawString(x0, y - 8, f"Courses - {r.name}")
+            y -= 12
+            table([("Leg", 0.07, "l"), ("Course, true", 0.16, "l"), ("Course, magnetic", 0.19, "l"),
+                   ("Distance", 0.14, "r"), ("Time", 0.14, "r"), ("To (lat, lon)", 0.30, "r")], rows, size=7.0)
+            y -= 4
         for i, (r, s) in enumerate(zip(req.routes, sh.route_stats)):
             if s and len(s.get("profile") or []) > 2:
                 need(128)
@@ -1753,7 +1797,8 @@ def draw_trip_sheet(c, g: Geom, req: MapRequest, sh: Shared) -> None:
                 return "-" if v is None else f"{v:.{nd}f}{suffix}"
             rows.append([dday["date"], dday["summary"], f"{fmt(dday['t_max'])} / {fmt(dday['t_min'])} {u['temp']}",
                          f"{fmt(dday['precip_prob'], '%')}  {fmt(dday['precip'], ' ' + u['precip'], 2)}",
-                         f"{fmt(dday['wind'])} (gust {fmt(dday['gust'])}) {u['wind']}",
+                         f"{weather.compass(dday.get('wind_dir'))} {fmt(dday['wind'])} "
+                         f"(gust {fmt(dday['gust'])}) {u['wind']}".strip(),
                          f"{dday['sunrise']} / {dday['sunset']}"])
         table([("Date", 0.13, "l"), ("Weather", 0.21, "l"), ("High / low", 0.16, "l"), ("Precip", 0.16, "l"),
                ("Wind", 0.20, "l"), ("Sun up / down", 0.14, "l")], rows, size=7.0)
@@ -1891,7 +1936,8 @@ async def gather_shared(req: MapRequest, preview: bool, progress) -> Shared:
         out = []
         for r in req.routes:
             try:
-                out.append(await routing.route_stats(r.coords) if len(r.coords) >= 2 else None)
+                out.append(await routing.route_stats(r.coords, mode=routing.mode_of(r.mode))
+                           if len(r.coords) >= 2 else None)
             except Exception:
                 out.append(None)
         return out

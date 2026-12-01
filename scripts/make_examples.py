@@ -1,6 +1,7 @@
 """Regenerate the example images shown in the README.
 
-    python scripts/make_examples.py
+    python scripts/make_examples.py                 # all of them
+    python scripts/make_examples.py lake-travis-paddle san-juan-sail    # only the ones named
 
 Only openly licensed base maps are used here so the images can be redistributed:
 USGS (public domain), OpenTopoMap (CC-BY-SA) and the built-in vector style
@@ -16,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import pypdfium2 as pdfium  # noqa: E402
 
-from app import render, routing, tiles  # noqa: E402
+from app import render, routing, service, tiles  # noqa: E402
 from app.models import MapRequest, RouteIn, WaypointIn  # noqa: E402
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "docs" / "examples"
@@ -62,9 +63,28 @@ async def main() -> None:
     tre_cime = MapRequest(lat=46.6187, lon=12.3027, scale=25000, base="opentopo", paper="a4", units="metric",
                           osm_trails=True, title="Tre Cime di Lavaredo", subtitle="Dolomiti di Sesto")
 
+    # 5. Lake Travis, Texas: a paddling route that follows the water round a winding reservoir.
+    paddle = await routing.snap_route([[-97.9060, 30.3920], [-98.0300, 30.4300]], "paddle")
+    travis = MapRequest(**service.fit_sheet(paddle["coords"]), base="opentopo", osm_trails=True, trip_sheet=True,
+                        forecast=False, title="Lake Travis", subtitle="Paddling route, Mansfield Dam to Briarcliff",
+                        routes=[RouteIn(name="Lake Travis paddle", coords=paddle["coords"], mode="paddle")],
+                        waypoints=[WaypointIn(name="Put-in", lat=30.3920, lon=-97.9060, kind="put_in"),
+                                   WaypointIn(name="Take-out", lat=30.4300, lon=-98.0300, kind="take_out")])
+    # 6. San Juan Islands, Washington: a passage under sail that has to thread the islands.
+    sail = await routing.snap_route([[-123.0100, 48.5370], [-122.9050, 48.6950]], "sail")
+    san_juan = MapRequest(**service.fit_sheet(sail["coords"]), base="usgs_topo", trip_sheet=True, forecast=False,
+                          title="Friday Harbor to Eastsound", subtitle="San Juan Islands, Washington",
+                          routes=[RouteIn(name="Passage", coords=sail["coords"], mode="sail", color="#c2185b")],
+                          waypoints=[WaypointIn(name="Friday Harbor", lat=48.5370, lon=-123.0100, kind="harbour"),
+                                     WaypointIn(name="Eastsound", lat=48.6950, lon=-122.9050, kind="harbour")])
+
     jobs = {"half-dome-usgs-topo": half_dome, "grand-canyon-imagery": canyon,
-            "matterhorn-vector": matterhorn, "tre-cime-opentopomap": tre_cime}
+            "matterhorn-vector": matterhorn, "tre-cime-opentopomap": tre_cime,
+            "lake-travis-paddle": travis, "san-juan-sail": san_juan}
+    only = set(sys.argv[1:])
     for name, req in jobs.items():
+        if only and name not in only:
+            continue
         print(name)
         pdf, warnings, _ = await render.render_pdf(req, progress=lambda m: None)
         for w in warnings:
@@ -73,6 +93,10 @@ async def main() -> None:
         save_jpeg(doc[0], OUT / f"{name}.jpg", dpi=110)
         if name == "half-dome-usgs-topo":
             save_jpeg(doc[len(doc) - 1], OUT / "half-dome-trip-sheet.jpg", dpi=100)
+        if name == "san-juan-sail":
+            # the top of the trip sheet: route line and the table of courses to steer
+            w, h = doc[len(doc) - 1].get_size()
+            save_jpeg(doc[len(doc) - 1], OUT / "san-juan-courses.jpg", dpi=130, crop=(30, 30, w - 30, h * 0.47))
         if name == "grand-canyon-imagery":
             # what the PDF looks like when you zoom in: a 2.6 x 1.7 inch piece at 400 dpi
             w, h = doc[0].get_size()

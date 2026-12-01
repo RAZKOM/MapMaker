@@ -10,6 +10,7 @@ class RouteIn(BaseModel):
     name: str = "Route"
     color: str | None = None
     coords: list[list[float]] = Field(default_factory=list)  # [lon, lat(, ele)]
+    mode: str = "foot"  # foot | paddle | sail: decides the time estimate and what the trip sheet shows
 
 
 class WaypointIn(BaseModel):

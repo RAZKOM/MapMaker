@@ -25,6 +25,7 @@
   "app/routing.py",
   "app/magnetic.py",
   "app/weather.py",
+  "app/water.py",
   "app/render.py",
   "app/service.py",
   "app/web.py",

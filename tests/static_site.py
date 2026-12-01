@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from _browser import Browser  # noqa: E402
+from _browser import Browser, paddle_route  # noqa: E402
 
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "out")
 OUT.mkdir(parents=True, exist_ok=True)
@@ -97,6 +97,11 @@ def main() -> int:
         else:
             (OUT / "static_site.pdf").write_bytes(pdf)
             print(f"PDF from the browser engine: {len(pdf) / 1e6:.1f} MB -> {OUT / 'static_site.pdf'}")
+        water = paddle_route(b)
+        print("paddle route from the in-browser engine:", water or "MISSING")
+        if not water:
+            problems.append("no paddling route came back from the in-browser engine")
+        b.shot(OUT / "static_paddle.png")
         problems += [x for x in b.problems if "/api/config" not in x]  # that 404 is how the page detects static mode
     finally:
         b.close()

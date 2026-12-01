@@ -13,7 +13,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from _browser import Browser  # noqa: E402
+from _browser import Browser, paddle_route  # noqa: E402
 
 BASE = os.getenv("MAPMAKER_URL", "http://127.0.0.1:8642")
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent / "out")
@@ -86,6 +86,13 @@ try:
     js("document.getElementById('wx-go').click()")
     wait_for("document.querySelector('#wx table')", 40, "forecast")
     shot("ui_final.png")
+
+    # a route on water: across a lake, with a paddling time and no ascent
+    water = paddle_route(b)
+    print("paddle route:", water or "MISSING", "| note:", js("(document.querySelector('#route-list .note')||{}).textContent"))
+    if not water:
+        problems.append("no paddling route was drawn on the lake")
+    shot("ui_paddle.png")
     print("PROBLEMS:", json.dumps(problems, indent=1) if problems else "none")
 finally:
     b.close()

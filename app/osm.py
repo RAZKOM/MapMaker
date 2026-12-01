@@ -38,7 +38,7 @@ async def geocode(query: str, limit: int = 6) -> list[dict]:
     ll = geo.parse_latlon(query)
     if ll:
         return [{"name": geo.fmt_latlon(*ll), "lat": ll[0], "lon": ll[1], "type": "coordinates", "bbox": None}]
-    cache = OSM_CACHE / f"geo_{hashlib.sha1(query.lower().encode()).hexdigest()[:20]}.json"
+    cache = OSM_CACHE / f"geo_{hashlib.sha1(('v2|' + query.lower()).encode()).hexdigest()[:20]}.json"
     if cache.exists() and time.time() - cache.stat().st_mtime < 30 * 86400:
         return json.loads(cache.read_text("utf-8"))
     async def nominatim(q: str = query) -> list[dict]:
@@ -92,6 +92,12 @@ async def geocode(query: str, limit: int = 6) -> list[dict]:
                 if km < 150:
                     r["_score"] += 2.0 - km / 150.0
                     pool.append(r)
+    # The thing that is called exactly what was typed beats things merely named after it
+    # ("Lake Travis" is the lake, not the dam of a pond at Lake Travis High School).
+    wanted = query.split(",")[0].strip().casefold()
+    for r in pool:
+        if r["name"].split(",")[0].strip().casefold() == wanted:
+            r["_score"] += 0.8
     results: list[dict] = []
     for r in sorted(pool, key=lambda x: -(x["_score"] + x["_bonus"])):
         if any(float(geo.haversine(r["lat"], r["lon"], o["lat"], o["lon"])) < 400 for o in results):
@@ -469,6 +475,80 @@ out tags geom qt;
     out.sort(key=lambda x: -x["length_km_within_radius"])
     routes = [{k: v for k, v in r_.items() if v is not None} for r_ in routes]
     return routes[:25] + out[:45]
+
+
+def _water_kind(t: dict) -> str | None:
+    ww, sea = t.get("waterway"), t.get("seamark:type")
+    access = t.get("canoe", "") + " " + t.get("whitewater", "")
+    if t.get("leisure") == "slipway":
+        return "boat_ramp"
+    if "put_in" in access or "egress" in access or ww == "access_point":
+        return "canoe_access"
+    if ww in ("weir", "dam", "waterfall", "rapids"):
+        return ww
+    if ww == "lock_gate" or t.get("lock") == "yes":
+        return "lock"
+    if t.get("leisure") == "marina":
+        return "marina"
+    if t.get("harbour") == "yes" or sea == "harbour":
+        return "harbour"
+    if sea in ("anchorage", "anchor_berth"):
+        return "anchorage"
+    if sea == "mooring":
+        return "mooring"
+    if t.get("amenity") == "boat_rental":
+        return "boat_rental"
+    if ww == "fuel" or sea == "small_craft_facility":
+        return "boat_services"
+    if t.get("man_made") == "lighthouse":
+        return "lighthouse"
+    if t.get("amenity") == "ferry_terminal":
+        return "ferry_terminal"
+    return None
+
+
+WATER_FEATURES = ("boat_ramp", "canoe_access", "weir", "dam", "waterfall", "rapids", "lock", "marina", "harbour",
+                  "anchorage", "mooring", "boat_rental", "boat_services", "lighthouse", "ferry_terminal")
+
+
+async def find_water_features(lat: float, lon: float, radius_km: float = 10.0,
+                              kinds: list[str] | None = None) -> list[dict]:
+    """Launch sites, harbours and river hazards around a point, nearest first."""
+    r = int(min(max(radius_km, 0.5), 50.0) * 1000)
+    a = f"(around:{r},{lat:.5f},{lon:.5f})"
+    q = f"""[out:json][timeout:60];
+(
+  nwr["leisure"~"^(slipway|marina)$"]{a};
+  nwr["canoe"~"put_in|egress"]{a};
+  nwr["whitewater"~"put_in|egress"]{a};
+  nwr["waterway"~"^(access_point|weir|dam|waterfall|rapids|lock_gate|fuel)$"]{a};
+  nwr["amenity"~"^(boat_rental|ferry_terminal)$"]{a};
+  nwr["harbour"="yes"]{a};
+  nwr["seamark:type"~"^(anchorage|anchor_berth|mooring|harbour|small_craft_facility)$"]{a};
+  node["man_made"="lighthouse"]{a};
+);
+out center tags qt;
+"""
+    data = await overpass(q)
+    out = []
+    for el in data.get("elements", []):
+        t = el.get("tags", {}) or {}
+        kind = _water_kind(t)
+        if not kind or (kinds and kind not in kinds) or t.get("access") in ("private", "no"):
+            continue
+        pos = el if el["type"] == "node" else el.get("center")
+        if not pos:
+            continue
+        km = float(geo.haversine(lat, lon, pos["lat"], pos["lon"])) / 1000.0
+        item = {"kind": kind, "name": t.get("name") or t.get("seamark:name"), "lat": round(pos["lat"], 5),
+                "lon": round(pos["lon"], 5), "km_away": round(km, 2)}
+        for k in ("access", "fee", "canoe", "boat", "motorboat", "description", "opening_hours", "operator",
+                  "surface", "whitewater:rapid_grade", "whitewater:section_grade", "portage", "height", "website"):
+            if k in t:
+                item[k] = t[k]
+        out.append({k: v for k, v in item.items() if v is not None})
+    out.sort(key=lambda p: p["km_away"])
+    return out[:90]
 
 
 async def find_pois(lat: float, lon: float, radius_km: float = 8.0, kinds: list[str] | None = None) -> list[dict]:

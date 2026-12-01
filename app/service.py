@@ -70,8 +70,8 @@ async def route_payload(points: list[list[float]], profile: str = "hiking", snap
     if snap:
         res = await routing.snap_route(points, profile)
     else:
-        res = {"coords": [p[:2] for p in points], "snapped": False, "note": None}
-    res["stats"] = await routing.route_stats(res["coords"])
+        res = {"coords": [p[:2] for p in points], "snapped": False, "note": None, "mode": routing.mode_of(profile)}
+    res["stats"] = await routing.route_stats(res["coords"], mode=res.get("mode", "foot"))
     return res
 
 

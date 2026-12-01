@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/"
 # Modules the browser engine imports. The server, the planner and the CLI are not needed there.
 MODULES = ["__init__", "runtime", "config", "geo", "models", "tiles", "dem", "osm", "routing", "magnetic",
-           "weather", "render", "service", "web"]
+           "weather", "water", "render", "service", "web"]
 PACKAGES = ["numpy", "pillow", "contourpy", "pydantic", "micropip", "tzdata", "charset-normalizer"]
 WHEELS = ["reportlab", "pygeomag"]
 

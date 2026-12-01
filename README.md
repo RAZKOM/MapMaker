@@ -34,6 +34,11 @@ It runs two ways from the same code:
 | [![Detail](docs/examples/grand-canyon-detail.jpg)](docs/examples/grand-canyon-detail.jpg) | [![Trip sheet](docs/examples/half-dome-trip-sheet.jpg)](docs/examples/half-dome-trip-sheet.jpg) |
 | Trails, contours, labels and symbols are vectors. | Route stats, elevation profile, waypoint grid references, sun times. |
 
+| Paddling: routed on the water | Sailing: round the islands |
+|---|---|
+| [![Lake Travis](docs/examples/lake-travis-paddle.jpg)](docs/examples/lake-travis-paddle.jpg) | [![San Juan Islands](docs/examples/san-juan-sail.jpg)](docs/examples/san-juan-sail.jpg) |
+| Lake Travis, Texas. The line follows the reservoir, never the road beside it. | Friday Harbor to Eastsound, San Juan Islands. Marks every nautical mile; the trip sheet lists the courses to steer. |
+
 `python scripts/make_examples.py` regenerates these.
 
 ## Run it locally
@@ -120,6 +125,8 @@ commit the result; `tests/static_site.py` fails if you forget.
   given in lat/lon, UTM and USNG/MGRS.
 - **Routes and waypoints**: click to draw routes that follow mapped trails, GPX import/export,
   distance marks, numbered waypoints.
+- **Routes on water**: set *Routing style* to **Paddle** or **Sail** and the line stays on the water.
+  See [On the water](#on-the-water).
 - **Multi-page sets** up to 6 x 6 with overlap, "next page" labels and an index page.
 - **Trip sheet**: route stats, elevation profiles, waypoint table, sunrise/sunset, forecast, the trip
   plan, and leave-behind details.
@@ -140,12 +147,40 @@ Each source has a ceiling (USGS stops at zoom 16) and a per-page tile budget, lo
 servers; MapMaker steps down and says so rather than exceed either. For a map that is sharp without
 limit, use the vector base.
 
+## On the water
+
+Kayak, canoe, packraft, paddleboard and sailing trips are routed on water, not on the nearest trail
+or road. Pick **Paddle** or **Sail** under *Routing style* and click the put-in, the take-out and
+anything the line should pass.
+
+- **Rivers and canals** follow the mapped channel (OpenStreetMap waterway centre lines, through
+  BRouter's river profile).
+- **Lakes, wide rivers and the sea** are crossed over the mapped water surface: OpenStreetMap water
+  areas and coastlines are turned into a grid, and the shortest way through it is straightened into
+  legs you could steer. *Paddle* keeps a little off the shore, *Sail* keeps well off it. The line
+  goes round islands and headlands, and says so when no water connects two points (a dam, a portage).
+- **Hazards on the line** are listed for paddling routes: weirs, dams, waterfalls, rapids and locks
+  mapped on or beside it, with how far along they are.
+- **The trip sheet** gives a time at a still-water pace (4.5 km/h paddling, 5 knots under sail,
+  nautical miles for sailing) and, for crossings and passages, a table of legs with true and magnetic
+  course, distance and time. The forecast table shows where the wind comes from.
+
+![Courses on the trip sheet](docs/examples/san-juan-courses.jpg)
+
+What it does not know: depth, tides, currents, whether a river has enough water or too much, rapids
+that nobody mapped, shipping lanes and local rules. The line is a sketch to check against a chart or a
+river guide, and the trip sheet says so. With the trip planner switched on, Claude also looks up
+launch sites, the wave forecast, and live river levels from USGS gauges (United States), and searches
+for the rest.
+
 ## Trip planner (optional)
 
 Put `ANTHROPIC_API_KEY=...` in `.env` (copy `.env.example`) and restart. In the **Trip planner** panel
-describe the trip. Claude looks up trails, water, camps and trailheads in OpenStreetMap, routes along
-trails, checks elevation and the forecast, optionally researches conditions and permits on the web,
-then puts the route, waypoints and map settings on your sheet and writes the plan for the trip sheet.
+describe the trip: a hike, or a trip by kayak, canoe or sail ("two days down the San Marcos River",
+"a day sail out of Friday Harbor"). Claude looks up trails, water, camps and trailheads in
+OpenStreetMap, routes along trails or over water, checks elevation and the forecast, optionally
+researches conditions and permits on the web, then puts the route, waypoints and map settings on your
+sheet and writes the plan for the trip sheet.
 Each request shows its token use and approximate cost (a simple day hike is around $0.20 with the
 default model). `CLAUDE_MODEL` and `CLAUDE_EFFORT` in `.env` change the model.
 
@@ -166,6 +201,7 @@ The Telegram bot answers in a chat or group:
 | `/styles` or `/styles Enchanted Rock` | One picture of the place in every map style, each labelled with the word to type |
 | a `.gpx` file (in a group, put `/map` in the caption) | A map fitted to your track, with a trip sheet |
 | `/plan easy 6 mile loop with a waterfall near Asheville` | Claude plans it, then sends the written plan and the map with the route. `/plan` again adjusts it, `/reset` starts over |
+| `/plan half-day kayak trip on Lady Bird Lake` | The same for a trip by kayak, canoe or sail: routed on the water, with launches, hazards, wind and river level |
 | `/where Ben Nevis` | Coordinates, grid reference, elevation, declination |
 
 Maps are free. `/plan` uses your Claude API key, limited to `TELEGRAM_PLANS_PER_DAY` (default 25) per
@@ -197,7 +233,10 @@ Please use it for the maps you need, not to bulk-download regions.
 | Lidar elevation (US) | USGS 3DEP elevation service | Public domain |
 | Trails, water, POIs | OpenStreetMap via Overpass API | ODbL |
 | Place search | Nominatim and Photon | ODbL |
-| Trail routing | BRouter (brouter.de) | Open source, free service |
+| Trail and river routing | BRouter (brouter.de) | Open source, free service |
+| Lake and sea routing | OpenStreetMap water areas and coastlines via Overpass API | ODbL |
+| Wave forecast (planner) | Open-Meteo Marine | CC BY 4.0, free for non-commercial use |
+| River levels (planner, US) | USGS Water Services | Public domain |
 | Forecast | Open-Meteo | CC BY 4.0, free for non-commercial use |
 | Declination | NOAA/NCEI World Magnetic Model 2025 | Public domain |
 
@@ -212,19 +251,22 @@ Sentinel-2 imagery, check their terms first.
   unnamed walkways and car parks away from trails are left out on purpose. Verify anything
   safety-critical.
 - Time estimates use Naismith's rule (5 km/h + 1 h per 600 m of climb) with no allowance for
-  breaks, load or conditions.
+  breaks, load or conditions. On water they assume still water: 4.5 km/h paddling, 5 knots sailing.
+- Water routes are drawn from mapped water surfaces only. Nothing checks depth, tide, current, river
+  level or rapids, and the elevation tiles are not a chart: below-sea-level terrain is flattened
+  rather than drawn as depth contours. Carry the proper chart or guide.
 - WMM2025 is valid through 2029; dates outside that window are flagged.
 
 ## Project layout
 
 ```
 index.html  landing page for the static site
-app/        the map engine: tiles, elevation, OSM, routing, renderer (render.py)
+app/        the map engine: tiles, elevation, OSM, routing on land and water, renderer (render.py)
             server only: main.py (API), ai.py (planner), cli.py     browser only: web.py
 static/     web UI (plain JS + Leaflet, no build step), worker.js and wheels for the static site
 bots/       optional Telegram bot
 scripts/    build_static.py (static-site manifest), make_examples.py (README images)
-tests/      render, planner, UI and static-site tests
+tests/      render, water routing, planner, bot, UI and static-site tests
 docs/       example images
 cache/      downloaded tiles and query results (safe to delete; not committed)
 output/     generated PDFs and PNGs (not committed)
@@ -234,6 +276,7 @@ output/     generated PDFs and PNGs (not committed)
 
 ```
 python tests/render_smoke.py        # renders two real sheets
+python tests/water_routing.py       # paddling and sailing routes stay on the water (live map data)
 python tests/planner_offline.py     # planner loop with a scripted stand-in for the API (free)
 python tests/bot_offline.py         # Telegram bot handlers with a fake Telegram and scripted planner
 python tests/ui_e2e.py              # drives the UI in headless Edge/Chrome; start the server first

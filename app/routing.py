@@ -1,4 +1,4 @@
-"""Trail routing (BRouter), route statistics, elevation profiles, GPX import/export."""
+"""Trail routing (BRouter), water routing, route statistics, elevation profiles, GPX import/export."""
 from __future__ import annotations
 
 import datetime as dt
@@ -23,24 +23,45 @@ PROFILES = {
     "hiking": "hiking-mountain",
     "trekking": "trekking",
     "shortest": "shortest",
+    # On the water: handled by water.py (river centre lines, lakes and sea), not a foot profile.
+    "paddle": "paddle",
+    "sail": "sail",
 }
+WATER_MODES = ("paddle", "sail")
+
+
+def mode_of(profile: str | None) -> str:
+    """Which kind of travel a routing profile is: "foot", "paddle" or "sail"."""
+    return profile if profile in WATER_MODES else "foot"
 
 
 async def snap_route(points: list[list[float]], profile: str = "hiking") -> dict:
     """Route along OSM trails through [lon, lat] points.
 
-    Returns {"coords": [[lon, lat], ...], "snapped": bool, "note": str | None}.
-    Falls back to straight segments when routing is impossible.
+    Returns {"coords": [[lon, lat], ...], "snapped": bool, "note": str | None, "mode": str}.
+    Falls back to straight segments when routing is impossible. The paddle and sail profiles
+    route over water instead (rivers, lakes, sea).
     """
     pts = [[float(p[0]), float(p[1])] for p in points]
     if len(pts) < 2:
-        return {"coords": pts, "snapped": False, "note": "Need at least two points."}
+        return {"coords": pts, "snapped": False, "note": "Need at least two points.", "mode": mode_of(profile)}
+    if profile in WATER_MODES:
+        from . import water
+        lonlats = "|".join(f"{p[0]:.6f},{p[1]:.6f}" for p in pts)
+        cache = ROUTE_CACHE / f"w{hashlib.sha1(f'{profile}|{lonlats}'.encode()).hexdigest()[:24]}.json"
+        if cache.exists() and time.time() - cache.stat().st_mtime < 30 * 86400:
+            return json.loads(cache.read_text("utf-8"))
+        out = await water.route(pts, profile)
+        if out["snapped"]:
+            out["hazards"] = await water.hazards(out["coords"]) if profile == "paddle" else []
+            cache.write_text(json.dumps(out), "utf-8")
+        return out
     prof = PROFILES.get(profile, profile)
     lonlats = "|".join(f"{p[0]:.6f},{p[1]:.6f}" for p in pts)
     key = hashlib.sha1(f"{prof}|{lonlats}".encode()).hexdigest()[:24]
     cache = ROUTE_CACHE / f"{key}.json"
     if cache.exists() and time.time() - cache.stat().st_mtime < 30 * 86400:
-        return json.loads(cache.read_text("utf-8"))
+        return {"mode": "foot", **json.loads(cache.read_text("utf-8"))}  # entries cached before modes existed
     note = None
     try:
         r = await http().get(BROUTER_URL, params={
@@ -49,13 +70,13 @@ async def snap_route(points: list[list[float]], profile: str = "hiking") -> dict
             feat = r.json()["features"][0]
             coords = [[c[0], c[1]] for c in feat["geometry"]["coordinates"]]
             if len(coords) >= 2:
-                out = {"coords": coords, "snapped": True, "note": None}
+                out = {"coords": coords, "snapped": True, "note": None, "mode": "foot"}
                 cache.write_text(json.dumps(out), "utf-8")
                 return out
         note = (r.text or "").strip()[:200] or f"HTTP {r.status_code}"
     except Exception as e:
         note = f"routing service unreachable ({type(e).__name__})"
-    return {"coords": pts, "snapped": False,
+    return {"coords": pts, "snapped": False, "mode": "foot",
             "note": f"Could not follow trails ({note}); drew straight lines instead."}
 
 
@@ -89,16 +110,33 @@ def _gain_loss(elev: np.ndarray, threshold: float = 3.0) -> tuple[float, float]:
     return up, down
 
 
-async def route_stats(coords: list[list[float]], max_points: int = 600) -> dict:
-    """Distance, climb, time estimate and an elevation profile for a line."""
+async def route_stats(coords: list[list[float]], max_points: int = 600, mode: str = "foot") -> dict:
+    """Distance, climb, time estimate and an elevation profile for a line.
+
+    On the water (mode "paddle" or "sail") there is no climb and no profile: the time comes from
+    a cruising speed, and "naismith_hours" carries it so every caller shows it the same way.
+    """
     if len(coords) < 2:
-        return {"distance_m": 0, "ascent_m": 0, "descent_m": 0, "profile": []}
+        return {"distance_m": 0, "ascent_m": 0, "descent_m": 0, "profile": [], "mode": mode}
+    if mode in WATER_MODES:
+        from . import water
+        total = float(geo.cumulative_distance(coords)[-1])
+        out = {"distance_m": round(total), "ascent_m": None, "descent_m": None, "profile": [], "mode": mode,
+               "speed_kmh": water.MODES[mode], "naismith_hours": round(total / 1000.0 / water.MODES[mode], 2)}
+        if mode == "paddle":  # a river's drop says more about its character than any profile
+            try:
+                a, b = await dem.sample_elevations([coords[0][:2], coords[-1][:2]])
+                if a is not None and b is not None:
+                    out.update({"start_ele_m": round(a), "end_ele_m": round(b)})
+            except Exception:
+                pass
+        return out
     pts, dist = _resample(coords, max_points)
     elev_raw = await dem.sample_elevations(pts.tolist())
     known = [e for e in elev_raw if e is not None]
     total = float(dist[-1])
     if not known:
-        return {"distance_m": round(total), "ascent_m": None, "descent_m": None, "profile": [],
+        return {"distance_m": round(total), "ascent_m": None, "descent_m": None, "profile": [], "mode": "foot",
                 "naismith_hours": round(total / 5000.0, 2)}
     fill = float(np.mean(known))
     elev = np.asarray([fill if e is None else e for e in elev_raw], dtype=float)
@@ -112,6 +150,7 @@ async def route_stats(coords: list[list[float]], max_points: int = 600) -> dict:
     # Naismith's rule: 5 km/h plus one hour per 600 m of ascent.
     hours = total / 5000.0 + up / 600.0
     return {
+        "mode": "foot",
         "distance_m": round(total),
         "ascent_m": round(up),
         "descent_m": round(down),

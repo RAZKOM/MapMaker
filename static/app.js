@@ -19,7 +19,8 @@
   // ------------------------------------------------------------ helpers
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const imperial = () => $("units").value === "imperial";
-  const fmtDist = (m) => m == null ? "-" : imperial() ? `${(m / MILE).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
+  const fmtDist = (m, mode) => m == null ? "-" : mode === "sail" ? `${(m / 1852).toFixed(1)} nm` : imperial() ? `${(m / MILE).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
+  const onWater = (r) => r.mode === "paddle" || r.mode === "sail";
   const fmtEle = (m) => m == null ? "-" : imperial() ? `${Math.round(m / FT).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
   const fmtHours = (h) => { if (h == null) return "-"; const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
   const fmtAngle = (d) => Math.abs(d) < 0.05 ? "0.0°" : `${Math.abs(d).toFixed(1)}° ${d > 0 ? "E" : "W"}`;
@@ -94,7 +95,7 @@
   const save = debounce(() => {
     const data = {
       lat: S.lat, lon: S.lon, autoTitle: S.autoTitle, planText: S.planText, settings: {},
-      routes: S.routes.map((r) => ({ name: r.name, color: r.color, points: r.points, coords: r.coords, stats: r.stats, note: r.note })),
+      routes: S.routes.map((r) => ({ name: r.name, color: r.color, points: r.points, coords: r.coords, stats: r.stats, note: r.note, mode: r.mode || "foot" })),
       waypoints: S.waypoints.map((w) => ({ name: w.name, lat: w.lat, lon: w.lon, kind: w.kind, note: w.note })),
       view: map ? { c: [map.getCenter().lat, map.getCenter().lng], z: map.getZoom() } : null,
     };
@@ -121,7 +122,7 @@
       const el = $("contour_interval");
       if ([...el.options].some((o) => o.value === String(data.settings.contour_interval))) el.value = data.settings.contour_interval;
     }
-    (data.routes || []).forEach((r) => S.routes.push({ id: S.uid++, name: r.name, color: r.color, points: r.points || [], coords: r.coords || [], stats: r.stats || null, note: r.note || null }));
+    (data.routes || []).forEach((r) => S.routes.push({ id: S.uid++, name: r.name, color: r.color, points: r.points || [], coords: r.coords || [], stats: r.stats || null, note: r.note || null, mode: r.mode || "foot" }));
     (data.waypoints || []).forEach((w) => S.waypoints.push({ id: S.uid++, ...w }));
     return data.view;
   }
@@ -139,7 +140,7 @@
       elevation: $("elevation").value, slope_shading: val("slope_shading"), title: $("title").value.trim(), subtitle: $("subtitle").value.trim(),
       notes: $("notes").value.trim(), date: $("date").value || null, overview: val("overview"), trip_sheet: val("trip_sheet"),
       forecast: true, plan_text: full ? S.planText : "",
-      routes: full ? S.routes.filter((r) => r.coords.length >= 2).map((r) => ({ name: r.name, color: r.color, coords: r.coords })) : [],
+      routes: full ? S.routes.filter((r) => r.coords.length >= 2).map((r) => ({ name: r.name, color: r.color, coords: r.coords, mode: r.mode || "foot" })) : [],
       waypoints: full ? S.waypoints.map((w) => ({ name: w.name, lat: w.lat, lon: w.lon, kind: w.kind || "other", note: w.note || "" })) : [],
     };
   }
@@ -312,11 +313,14 @@
   async function refreshRoute(r) {
     const seq = ++S.routeSeq;
     if (r.points.length < 2) { r.coords = r.points.slice(); r.stats = null; drawRoutes(); renderLists(); return; }
-    status("Routing along trails...", "busy");
+    const profile = $("profile").value, afloat = profile === "paddle" || profile === "sail";
+    status(afloat ? "Routing over water... the first route in a new area can take a minute." : "Routing along trails...", "busy");
     try {
-      const res = await getJSON("/api/route", { json: { points: r.points, profile: $("profile").value, snap: val("snap") } });
+      const res = await getJSON("/api/route", { json: { points: r.points, profile, snap: val("snap") } });
       if (seq !== S.routeSeq) return;
-      r.coords = res.coords; r.stats = res.stats; r.note = res.note || null;
+      r.coords = res.coords; r.stats = res.stats; r.mode = res.mode || "foot";
+      const hz = (res.hazards || []).map((h) => `${h.label}${h.name ? ` (${h.name})` : ""} at ${fmtDist(h.m_along)}`);
+      r.note = res.note || (hz.length ? `On this line: ${hz.join(", ")}. Scout or portage.` : null);
       status(res.note ? esc(res.note) : "", res.note ? "err" : "");
     } catch (e) {
       if (seq !== S.routeSeq) return;
@@ -372,7 +376,9 @@
       const li = document.createElement("li");
       if (r.id === S.active || (S.active == null && r.id === S.selected)) li.classList.add("active");
       const s = r.stats;
-      const meta = s ? `${fmtDist(s.distance_m)} · +${fmtEle(s.ascent_m)} / −${fmtEle(s.descent_m)} · ~${fmtHours(s.naismith_hours)}` : (r.coords.length < 2 ? "click the map to add points" : "measuring...");
+      const meta = !s ? (r.coords.length < 2 ? "click the map to add points" : "measuring...")
+        : onWater(r) ? `${fmtDist(s.distance_m, r.mode)} · ~${fmtHours(s.naismith_hours)} ${r.mode === "sail" ? "at 5 kn" : "paddling, still water"}`
+          : `${fmtDist(s.distance_m)} · +${fmtEle(s.ascent_m)} / −${fmtEle(s.descent_m)} · ~${fmtHours(s.naismith_hours)}`;
       li.innerHTML = `<input type="color" value="${esc(r.color)}" aria-label="Route colour">
         <input type="text" value="${esc(r.name)}" aria-label="Route name">
         <span class="acts"><button data-a="edit" title="Edit points">✎</button><button data-a="zoom" title="Zoom to route">⌖</button><button data-a="del" title="Delete route">✕</button></span>
@@ -531,7 +537,7 @@
 
   function applyPlan(plan) {
     setMode("none");
-    S.routes = plan.routes.map((r, i) => ({ id: S.uid++, name: r.name, color: S.cfg.route_colors[i % S.cfg.route_colors.length], points: [], coords: r.coords, stats: r.stats, note: null }));
+    S.routes = plan.routes.map((r, i) => ({ id: S.uid++, name: r.name, color: S.cfg.route_colors[i % S.cfg.route_colors.length], points: [], coords: r.coords, stats: r.stats, note: null, mode: r.mode || "foot" }));
     S.waypoints = plan.waypoints.map((w) => ({ id: S.uid++, name: w.name, lat: w.lat, lon: w.lon, kind: w.kind, note: w.note }));
     if (plan.title) { $("title").value = plan.title; S.autoTitle = false; }
     if (plan.subtitle) $("subtitle").value = plan.subtitle;
@@ -675,7 +681,7 @@
       if (S.mode === "route") {
         let r = activeRoute();
         if (!r) {
-          r = { id: S.uid++, name: `Route ${S.routes.length + 1}`, color: S.cfg.route_colors[S.routes.length % S.cfg.route_colors.length], points: [], coords: [], stats: null, note: null };
+          r = { id: S.uid++, name: `Route ${S.routes.length + 1}`, color: S.cfg.route_colors[S.routes.length % S.cfg.route_colors.length], points: [], coords: [], stats: null, note: null, mode: "foot" };
           S.routes.push(r); S.active = r.id;
         }
         r.points.push([lng, lat]);

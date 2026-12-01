@@ -176,11 +176,12 @@ async def route(body: RouteBody):
 
 class StatsBody(BaseModel):
     coords: list[list[float]]
+    mode: str = "foot"
 
 
 @app.post("/api/route/stats")
 async def route_stats(body: StatsBody):
-    return await routing.route_stats(body.coords)
+    return await routing.route_stats(body.coords, mode=routing.mode_of(body.mode))
 
 
 @app.post("/api/gpx/import")

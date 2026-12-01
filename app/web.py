@@ -49,7 +49,7 @@ async def _dispatch(path: str, body, progress):
     if route == "/api/route":
         return ok(await service.route_payload(body["points"], body.get("profile", "hiking"), body.get("snap", True)))
     if route == "/api/route/stats":
-        return ok(await routing.route_stats(body["coords"]))
+        return ok(await routing.route_stats(body["coords"], mode=routing.mode_of(body.get("mode"))))
     if route == "/api/gpx/import":
         return ok(routing.parse_gpx(body["text"]))
     if route == "/api/gpx/export":
