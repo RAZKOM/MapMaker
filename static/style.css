@@ -172,10 +172,52 @@ main { position: relative; min-width: 0; }
 .modal-body { overflow: auto; background: #777; padding: 14px; }
 .modal-body img { display: block; max-width: 100%; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 2px 14px #0006; }
 
+.mobile-only { display: none; }
+
+/* ---------------------------------------------------------------- phones
+   Search bar on top, map in the middle, action bar at the bottom. The settings
+   panels become a sheet that slides up over the map when "Options" is tapped. */
 @media (max-width: 760px) {
-  #app { grid-template-columns: 1fr; grid-template-rows: 1fr; }
-  #side { position: absolute; z-index: 1000; width: min(384px, 92vw); height: 100vh; box-shadow: 4px 0 18px #0004; }
-  #toggle-side { left: 54px; }
+  html, body { overflow: hidden; }
+  #app, #app.collapsed { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
+  #side, #app.collapsed #side { display: contents; }
+  #side > header { grid-row: 1; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); }
+  .brand { display: none; }
+  #engine { grid-row: 2; }
+  main { grid-row: 3; }
+  #side > footer { grid-row: 4; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  #status { max-height: 24dvh; overflow-y: auto; }
+  .actions { flex-wrap: nowrap; }
+  .btn { min-height: 40px; padding: 8px 12px; font-size: 14px; }
+  .btn.mobile-only { display: inline-flex; }
+  #make-png, #toggle-side, .coords { display: none; }
+
+  #panels {
+    position: fixed; left: 0; right: 0; bottom: 0; top: 14dvh; z-index: 1500; padding: 0 14px 28px;
+    background: var(--paper); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 34px #0006;
+    transform: translateY(105%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s;
+    overscroll-behavior: contain;
+  }
+  #app.sheet-open #panels { transform: none; visibility: visible; transition: transform .22s ease; }
+  .sheet-head.mobile-only {
+    display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2;
+    background: var(--paper); padding: 12px 0 10px; border-bottom: 1px solid var(--line); font-size: 15px;
+  }
+  @media (prefers-reduced-motion: reduce) { #panels, #app.sheet-open #panels { transition: none; } }
+
+  /* 16px inputs stop iOS from zooming the page when a field is focused */
+  label > input[type=text], label > input[type=date], label > input[type=number], label > select, textarea,
+  .inline input, #search-form input, .items input[type=text] { font-size: 16px; }
+  label.check { font-size: 15px; margin-top: 9px; }
+  label.check input { width: 19px; height: 19px; }
+  summary { padding: 14px 0 10px; font-size: 12.5px; }
+  .items .acts button { padding: 8px 10px; font-size: 15px; }
+  .results { max-height: 40dvh; }
+
+  #modal { padding: 0; }
+  .modal-box { max-width: 100vw; max-height: 100dvh; width: 100vw; height: 100dvh; border-radius: 0; }
+  .modal-body { flex: 1; padding: 8px; }
+  .leaflet-control-attribution { font-size: 9px; max-width: 78vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 .engine { background: #fff4d6; border-bottom: 1px solid #e3c877; color: #5c4300; font-size: 12px; padding: 7px 14px; }

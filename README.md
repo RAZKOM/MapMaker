@@ -55,6 +55,25 @@ Open http://localhost:8642. It starts at your location if the browser may share 
 for a place. Pick a scale and paper size and press **Make PDF**. Print at **100% / actual size** so
 the scale stays true.
 
+### Keep it running
+
+To have the server (and the Telegram bot, if configured) start at login and stay up in the
+background on macOS or Linux:
+
+```
+scripts/service.sh install      # also: restart, status, logs, uninstall
+```
+
+Settings live in `.env` (copy `.env.example`); run `scripts/service.sh restart` after changing them.
+
+- `MAPMAKER_HOST=0.0.0.0` makes it reachable from other devices on your network at
+  `http://<computer-name>.local:8642`. Anyone who can reach it can also use the trip planner on
+  your API key, so only do this on a network you trust.
+- `ANTHROPIC_API_KEY` turns on the trip planner.
+- `TELEGRAM_BOT_TOKEN` (from @BotFather) turns on the bot. Message it once and it replies with your
+  chat id; put that in `TELEGRAM_ALLOWED_CHAT_IDS` so only you, or your group, can use it. Then
+  send `/map Half Dome, Yosemite 1:25000` and it answers with the PDF.
+
 ## How the browser version works
 
 The repository root is itself the website: `index.html` is the landing page and `static/` is the

@@ -287,8 +287,12 @@
   // --------------------------------------------------------------- routes
   const activeRoute = () => S.routes.find((r) => r.id === S.active) || null;
 
+  const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+  const closeSheet = () => $("app").classList.remove("sheet-open");
+
   function setMode(mode) {
     S.mode = mode;
+    if (mode !== "none") closeSheet();  // on a phone the map has to be visible to tap on it
     $("mode-route").classList.toggle("on", mode === "route");
     $("mode-wp").classList.toggle("on", mode === "wp");
     $("map").classList.toggle("drawing", mode !== "none");
@@ -471,6 +475,8 @@
     const warnList = (w) => ((w || []).length ? `<ul>${w.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
     const pages = (n) => `${n} map page${n > 1 ? "s" : ""}`;
     const showPreview = (url, isPdf) => {
+      // Phone browsers cannot show a PDF inside a page; hand it to the system viewer instead.
+      if (isPdf && isPhone()) { status(`Preview ready: <a href="${url}" target="_blank" rel="noopener">open preview</a>`); return true; }
       $("modal-img").hidden = isPdf; $("modal-pdf").hidden = !isPdf;
       if (isPdf) $("modal-pdf").src = url; else $("modal-img").src = url;
       $("modal-open").href = url; $("modal").hidden = false;
@@ -481,7 +487,7 @@
         if (lastPdfUrl) URL.revokeObjectURL(lastPdfUrl);
         const url = lastPdfUrl = URL.createObjectURL(new Blob([r.data], { type: "application/pdf" }));
         const warn = warnList(r.json.warnings);
-        if (preview) { showPreview(url, true); status(warn ? `Preview ready.${warn}` : "", ""); }
+        if (preview) { if (!showPreview(url, true)) status(warn ? `Preview ready.${warn}` : "", ""); }
         else {
           const name = `${(r.json.meta.title || "map").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "map"}-${$("scale").value}.pdf`;
           status(`<span class="ok">${esc(name)}</span> (${(r.json.size / 1e6).toFixed(1)} MB, ${pages(r.json.meta.pages)}) - <a href="${url}" target="_blank" rel="noopener">open</a> · <a href="${url}" download="${esc(name)}">download</a><br>Print at 100% (“actual size”) so the scale stays true.${warn}`);
@@ -728,6 +734,9 @@
 
     // buttons
     $("locate").addEventListener("click", () => locate(false));
+    $("open-sheet").addEventListener("click", () => $("app").classList.add("sheet-open"));
+    $("close-sheet").addEventListener("click", closeSheet);
+    ["center-here", "fit-one", "fit-multi"].forEach((id) => $(id).addEventListener("click", closeSheet));
     $("center-here").addEventListener("click", () => { const c = map.getCenter(); setCenter(c.lat, c.lng); });
     $("fit-one").addEventListener("click", () => fitSheet(true));
     $("fit-multi").addEventListener("click", () => fitSheet(false));
@@ -779,7 +788,9 @@
     $("toggle-side").addEventListener("click", () => { $("app").classList.toggle("collapsed"); setTimeout(() => map.invalidateSize(), 50); });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (!$("modal").hidden) $("modal").hidden = true; else if (S.mode !== "none") setMode("none");
+      if (!$("modal").hidden) $("modal").hidden = true;
+      else if ($("app").classList.contains("sheet-open")) closeSheet();
+      else if (S.mode !== "none") setMode("none");
     });
 
     if (S.planText) { $("ai-text").hidden = false; $("ai-text").innerHTML = md(S.planText); }

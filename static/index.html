@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MapMaker - printable hiking maps</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d2b'/%3E%3Cpath d='M4 25 13 9l5 9 3-5 7 12z' fill='%23f0b27a'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
@@ -34,6 +34,7 @@
     <div id="engine" class="engine" role="status" aria-live="polite" hidden></div>
 
     <div id="panels">
+      <div class="sheet-head mobile-only"><strong>Map options</strong><button id="close-sheet" class="btn primary">Done</button></div>
       <details open>
         <summary>Sheet</summary>
         <div class="grid2">
@@ -76,7 +77,7 @@
           <button id="fit-one" class="btn" title="Choose a scale that fits all routes and waypoints on one page">Fit route: 1 page</button>
           <button id="fit-multi" class="btn" title="Keep the scale and add pages until everything fits">Fit route: add pages</button>
         </div>
-        <p class="hint">Drag the red cross or right-click the map to move the sheet.</p>
+        <p class="hint">Drag the red cross to move the sheet, or right-click (long-press on a phone) where you want it.</p>
       </details>
 
       <details open>
@@ -186,6 +187,7 @@
     <footer>
       <div id="status" role="status" aria-live="polite"></div>
       <div class="row actions">
+        <button id="open-sheet" class="btn mobile-only">Options</button>
         <button id="preview" class="btn">Preview</button>
         <button id="make-pdf" class="btn primary big">Make PDF</button>
         <button id="make-png" class="btn">PNG</button>
