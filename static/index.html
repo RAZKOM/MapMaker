@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MapMaker - printable hiking maps</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d2b'/%3E%3Cpath d='M4 25 13 9l5 9 3-5 7 12z' fill='%23f0b27a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path d="M3 26 12 9l5 9 3-5 9 13z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M12 9l2.2 4-2.2 1.6L9.9 13z" fill="currentColor"/>
+        </svg>
+        <div>
+          <h1>MapMaker</h1>
+          <p>Printable hiking maps from open data</p>
+        </div>
+      </div>
+      <form id="search-form" autocomplete="off">
+        <input id="search" type="search" placeholder="Place, peak, trailhead or lat, lon" aria-label="Search for a location">
+        <button type="submit" class="btn primary">Go</button>
+        <button type="button" id="locate" class="btn" title="Center on my location" aria-label="Center on my location">
+          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><circle cx="10" cy="10" r="5.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/><path d="M10 1v3.2M10 15.8V19M1 10h3.2M15.8 10H19" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+      </form>
+      <ul id="search-results" class="results" hidden></ul>
+    </header>
+    <div id="engine" class="engine" role="status" aria-live="polite" hidden></div>
+
+    <div id="panels">
+      <details open>
+        <summary>Sheet</summary>
+        <div class="grid2">
+          <label>Scale
+            <select id="scale"></select>
+          </label>
+          <label>Paper
+            <select id="paper"></select>
+          </label>
+          <label>Orientation
+            <select id="orientation">
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+          <label>Pages (across × down)
+            <span class="inline">
+              <input id="cols" type="number" min="1" max="6" value="1" aria-label="Pages across">
+              <span>×</span>
+              <input id="rows" type="number" min="1" max="6" value="1" aria-label="Pages down">
+            </span>
+          </label>
+        </div>
+        <div class="grid2">
+          <label>Base map
+            <select id="base"></select>
+          </label>
+          <label>Base map sharpness
+            <select id="detail" title="Trails, contours, grids and labels are always drawn as crisp vectors. This sets how fine the background map or photo is.">
+              <option value="-1">Larger labels (fewer tiles)</option>
+              <option value="0" selected>Balanced</option>
+              <option value="1">Sharper (2× detail)</option>
+              <option value="2">Sharpest (4× detail)</option>
+            </select>
+          </label>
+        </div>
+        <p id="sheet-info" class="hint"></p>
+        <div class="row">
+          <button id="center-here" class="btn" title="Move the sheet to the middle of the current view">Center sheet on view</button>
+          <button id="fit-one" class="btn" title="Choose a scale that fits all routes and waypoints on one page">Fit route: 1 page</button>
+          <button id="fit-multi" class="btn" title="Keep the scale and add pages until everything fits">Fit route: add pages</button>
+        </div>
+        <p class="hint">Drag the red cross or right-click the map to move the sheet.</p>
+      </details>
+
+      <details open>
+        <summary>Map content</summary>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="osm_trails"> Trails &amp; tracks <small>OpenStreetMap</small></label>
+          <label class="check"><input type="checkbox" id="osm_water"> Water: streams, springs, fords</label>
+          <label class="check"><input type="checkbox" id="osm_pois"> Peaks, camps, huts, trailheads</label>
+          <label class="check"><input type="checkbox" id="waymarked"> Signed hiking routes <small>Waymarked Trails</small></label>
+          <label class="check"><input type="checkbox" id="hillshade"> Hillshade relief</label>
+          <label class="check"><input type="checkbox" id="mag_lines"> Magnetic north lines <small>for compass work</small></label>
+        </div>
+        <div class="grid2">
+          <label>Contours
+            <select id="contours">
+              <option value="auto">Auto (if base has none)</option>
+              <option value="on">Always draw</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label>Contour interval
+            <select id="contour_interval"></select>
+          </label>
+          <label>Grid
+            <select id="grid">
+              <option value="utm">UTM grid + lat/lon ticks</option>
+              <option value="latlon">Lat/lon graticule</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>Units
+            <select id="units">
+              <option value="imperial">Feet / miles</option>
+              <option value="metric">Metres / km</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">Trails, water and points are shown on screen for the sheet area (inside the red frame), exactly as they will print. Move the sheet to see another area.</p>
+      </details>
+
+      <details>
+        <summary>Titles &amp; print quality</summary>
+        <label>Title <input id="title" type="text" placeholder="Defaults to the place name"></label>
+        <label>Subtitle <input id="subtitle" type="text" placeholder="e.g. July traverse, party of 4"></label>
+        <label>Margin note <input id="notes" type="text" placeholder="Printed under the title block"></label>
+        <div class="grid2">
+          <label>Trip date
+            <input id="date" type="date">
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="trip_sheet"> Add a trip sheet page <small>profiles, waypoint table, forecast, sun times</small></label>
+        <label class="check"><input type="checkbox" id="overview" checked> Add an index page for multi-page maps</label>
+      </details>
+
+      <details id="routes-panel" open>
+        <summary>Routes &amp; waypoints</summary>
+        <div class="row">
+          <button id="mode-route" class="btn toggle">Draw route</button>
+          <button id="mode-wp" class="btn toggle">Add waypoints</button>
+          <button id="undo-pt" class="btn" disabled>Undo point</button>
+        </div>
+        <div class="grid2">
+          <label class="check"><input type="checkbox" id="snap" checked> Follow mapped trails</label>
+          <label>Routing style
+            <select id="profile">
+              <option value="hiking">Hiking (trails first)</option>
+              <option value="trekking">Easy paths &amp; tracks</option>
+              <option value="shortest">Shortest</option>
+            </select>
+          </label>
+        </div>
+        <p id="route-hint" class="hint">Click “Draw route”, then click the map to add points. Points can be dragged.</p>
+        <ul id="route-list" class="items"></ul>
+        <canvas id="profile-chart" width="640" height="200" hidden></canvas>
+        <ul id="wp-list" class="items"></ul>
+        <div class="row">
+          <label class="btn file">Import GPX<input id="gpx-file" type="file" accept=".gpx,application/gpx+xml" hidden></label>
+          <button id="gpx-export" class="btn">Export GPX</button>
+          <button id="clear-all" class="btn danger">Clear all</button>
+        </div>
+      </details>
+
+      <details id="ai-panel">
+        <summary>Trip planner <small id="ai-model"></small></summary>
+        <p id="ai-off" class="hint" hidden></p>
+        <div id="ai-on">
+          <textarea id="ai-prompt" rows="4" placeholder="e.g. Two-night loop from the trailhead in view, about 8 miles a day, camps near water, avoid class 3. Going the second week of July."></textarea>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="ai-web" checked> Research on the web</label>
+            <button id="ai-go" class="btn primary">Plan with Claude</button>
+            <button id="ai-reset" class="btn" title="Forget the conversation and start over">New chat</button>
+          </div>
+          <div id="ai-log" class="log" hidden></div>
+          <div id="ai-text" class="prose" hidden></div>
+          <p id="ai-usage" class="hint"></p>
+        </div>
+      </details>
+
+      <details>
+        <summary>Forecast &amp; point info</summary>
+        <div class="row"><button id="wx-go" class="btn">Forecast at sheet center</button></div>
+        <div id="wx" class="wx"></div>
+        <p class="hint">Click anywhere on the map (outside drawing modes) for coordinates, elevation and declination.</p>
+      </details>
+    </div>
+
+    <footer>
+      <div id="status" role="status" aria-live="polite"></div>
+      <div class="row actions">
+        <button id="preview" class="btn">Preview</button>
+        <button id="make-pdf" class="btn primary big">Make PDF</button>
+        <button id="make-png" class="btn">PNG</button>
+      </div>
+    </footer>
+  </aside>
+
+  <main>
+    <div id="map"></div>
+    <div id="coords" class="coords"></div>
+    <button id="toggle-side" class="btn" aria-label="Toggle sidebar">☰</button>
+  </main>
+</div>
+
+<div id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong id="modal-title">Preview</strong>
+      <span class="spacer"></span>
+      <a id="modal-open" class="btn" target="_blank" rel="noopener">Open full size</a>
+      <button id="modal-close" class="btn">Close</button>
+    </div>
+    <div class="modal-body"><img id="modal-img" alt="Map preview"><iframe id="modal-pdf" title="Map preview" hidden></iframe></div>
+  </div>
+</div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

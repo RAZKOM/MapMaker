@@ -1,0 +1,35 @@
+{
+ "pyodide": "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/",
+ "packages": [
+  "numpy",
+  "pillow",
+  "contourpy",
+  "pydantic",
+  "micropip",
+  "tzdata",
+  "charset-normalizer"
+ ],
+ "wheels": [
+  "wheels/reportlab-5.1.2-py3-none-any.whl",
+  "wheels/pygeomag-1.1.0-py3-none-any.whl"
+ ],
+ "files": [
+  "app/__init__.py",
+  "app/runtime.py",
+  "app/config.py",
+  "app/geo.py",
+  "app/models.py",
+  "app/tiles.py",
+  "app/dem.py",
+  "app/osm.py",
+  "app/routing.py",
+  "app/magnetic.py",
+  "app/weather.py",
+  "app/render.py",
+  "app/service.py",
+  "app/web.py",
+  "app/fonts/LiberationSans-Bold.ttf",
+  "app/fonts/LiberationSans-Italic.ttf",
+  "app/fonts/LiberationSans-Regular.ttf"
+ ]
+}

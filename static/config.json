@@ -1,0 +1,191 @@
+{
+ "layers": [
+  {
+   "id": "opentopo",
+   "name": "OpenTopoMap (worldwide topo)",
+   "maxzoom": 17,
+   "contours": true,
+   "trails": true,
+   "dark": false,
+   "coverage": "World",
+   "attribution": "Map: \u00a9 OpenTopoMap (CC-BY-SA), data \u00a9 OpenStreetMap contributors, SRTM",
+   "has_tiles": true,
+   "url": "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+   "subdomains": "abc"
+  },
+  {
+   "id": "usgs_topo",
+   "name": "USGS Topo (US only)",
+   "maxzoom": 16,
+   "contours": true,
+   "trails": false,
+   "dark": false,
+   "coverage": "US",
+   "attribution": "Map: USGS The National Map (public domain)",
+   "has_tiles": true,
+   "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+   "subdomains": ""
+  },
+  {
+   "id": "usgs_imagery",
+   "name": "USGS Aerial Imagery (US only)",
+   "maxzoom": 16,
+   "contours": false,
+   "trails": false,
+   "dark": true,
+   "coverage": "US",
+   "attribution": "Imagery: USGS The National Map / NAIP (public domain)",
+   "has_tiles": true,
+   "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+   "subdomains": ""
+  },
+  {
+   "id": "esri_imagery",
+   "name": "Esri World Imagery (worldwide satellite)",
+   "maxzoom": 19,
+   "contours": false,
+   "trails": false,
+   "dark": true,
+   "coverage": "World",
+   "attribution": "Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+   "has_tiles": true,
+   "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+   "subdomains": ""
+  },
+  {
+   "id": "s2cloudless",
+   "name": "Sentinel-2 Cloudless (worldwide, 10 m)",
+   "maxzoom": 14,
+   "contours": false,
+   "trails": false,
+   "dark": true,
+   "coverage": "World",
+   "attribution": "Imagery: Sentinel-2 cloudless 2020 by EOX IT Services GmbH (CC BY-NC-SA 4.0), contains modified Copernicus Sentinel data",
+   "has_tiles": true,
+   "url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg",
+   "subdomains": ""
+  },
+  {
+   "id": "cyclosm",
+   "name": "CyclOSM (worldwide, trails + contours)",
+   "maxzoom": 18,
+   "contours": true,
+   "trails": true,
+   "dark": false,
+   "coverage": "World",
+   "attribution": "Map: CyclOSM, hosted by OpenStreetMap France; data \u00a9 OpenStreetMap contributors",
+   "has_tiles": true,
+   "url": "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
+   "subdomains": "abc"
+  },
+  {
+   "id": "osm",
+   "name": "OpenStreetMap Standard",
+   "maxzoom": 19,
+   "contours": false,
+   "trails": true,
+   "dark": false,
+   "coverage": "World",
+   "attribution": "Map: \u00a9 OpenStreetMap contributors (ODbL)",
+   "has_tiles": true,
+   "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+   "subdomains": ""
+  },
+  {
+   "id": "blank",
+   "name": "Custom vector (contours + OSM data, ink-saver)",
+   "maxzoom": 16,
+   "contours": false,
+   "trails": false,
+   "dark": false,
+   "coverage": "World",
+   "attribution": "",
+   "has_tiles": false,
+   "url": null,
+   "subdomains": ""
+  }
+ ],
+ "papers": [
+  {
+   "id": "letter",
+   "name": "US Letter (8.5 \u00d7 11 in)",
+   "w": 8.5,
+   "h": 11.0
+  },
+  {
+   "id": "legal",
+   "name": "US Legal (8.5 \u00d7 14 in)",
+   "w": 8.5,
+   "h": 14.0
+  },
+  {
+   "id": "tabloid",
+   "name": "Tabloid (11 \u00d7 17 in)",
+   "w": 11.0,
+   "h": 17.0
+  },
+  {
+   "id": "a4",
+   "name": "A4",
+   "w": 8.268,
+   "h": 11.693
+  },
+  {
+   "id": "a3",
+   "name": "A3",
+   "w": 11.693,
+   "h": 16.535
+  },
+  {
+   "id": "a2",
+   "name": "A2",
+   "w": 16.535,
+   "h": 23.386
+  },
+  {
+   "id": "arch_c",
+   "name": "Arch C (18 \u00d7 24 in)",
+   "w": 18.0,
+   "h": 24.0
+  },
+  {
+   "id": "arch_d",
+   "name": "Arch D (24 \u00d7 36 in)",
+   "w": 24.0,
+   "h": 36.0
+  }
+ ],
+ "scales": [
+  5000,
+  10000,
+  12000,
+  15000,
+  20000,
+  24000,
+  25000,
+  30000,
+  40000,
+  50000,
+  62500,
+  63360,
+  75000,
+  100000,
+  125000,
+  150000,
+  200000,
+  250000
+ ],
+ "ai": {
+  "enabled": false,
+  "model": "",
+  "reason": "The trip planner needs the self-hosted version: a Claude API key cannot be kept private on a static page. Everything else works here."
+ },
+ "route_colors": [
+  "#e6194b",
+  "#0057e7",
+  "#f58231",
+  "#911eb4",
+  "#008080",
+  "#7a5c00"
+ ]
+}
